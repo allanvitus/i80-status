@@ -1,0 +1,14 @@
+{
+  "name": "i80-donner-pass-cameras",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Live I-80 Donner Pass (Colfax to Truckee & Kings Beach) traffic cameras, HLS streams, road closures, and CHP Truckee / Caltrans updates.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "python server.py",
+    "dev": "vercel dev"
+  }
+}

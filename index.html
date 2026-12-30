@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Sierra Highway Status · I-80, US-50 &amp; SR-88 Live Cameras &amp; Closures</title>
+  <meta name="description" content="Live Caltrans traffic cameras, HLS video streams, elevation profiles, chain controls, road closures, and CHP updates for I-80 (Colfax to Kings Beach), US-50 (Placerville to Heavenly), SR-88 (Jackson to Kirkwood), and SR-89 (Luther Pass)." />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet Map CSS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+
+  <link rel="stylesheet" href="css/01-base.css" />
+  <link rel="stylesheet" href="css/02-panels.css" />
+  <link rel="stylesheet" href="css/03-views.css" />
+</head>
+<body>
+  <!-- Top Command Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="interstate-shield" id="highwayShield" aria-label="Highway Shield">
+          <svg viewBox="0 0 64 64" width="44" height="44" role="img" aria-hidden="true">
+            <path d="M8 10 C18 4, 46 4, 56 10 C60 22, 58 46, 32 60 C6 46, 4 22, 8 10 Z" fill="#003f87" stroke="#ffffff" stroke-width="3.2" />
+            <path d="M8.5 10.5 C18 5, 46 5, 55.5 10.5 L57.5 19.5 L6.5 19.5 Z" fill="#c8102e" />
+            <line x1="6.5" y1="19.5" x2="57.5" y2="19.5" stroke="#ffffff" stroke-width="2" />
+            <text x="32" y="16.2" text-anchor="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="6.4" font-weight="700" letter-spacing="0.8">INTERSTATE</text>
+            <text x="32" y="45" text-anchor="middle" fill="#ffffff" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="700">80</text>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1 id="headerTitleText">Colfax <span class="arrow-sep">→</span> Truckee <span class="arrow-sep">→</span> Kings Beach</h1>
+            <span class="corridor-badge" id="headerDirBadge">I-80 EASTBOUND</span>
+          </div>
+          <p class="brand-subtitle">
+            <span id="headerCorridorSubtitle">I-80 Sierra Corridor + Kings Beach Routes</span>
+            <span class="dot dot-elev">·</span>
+            <span id="headerElevSummary">2,414 ft → 7,221 ft Summit → 5,820 ft → 6,250 ft Lake</span>
+            <span class="dot">·</span>
+            <span id="liveCameraCount">Loading cameras…</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <!-- Chain control / closure status pill -->
+        <button id="chainBannerPill" class="status-pill status-loading" type="button" title="Jump to Closures, Chain Controls & Highway Signs">
+          <span class="status-dot"></span>
+          <span class="status-pill-text">Checking…</span>
+        </button>
+
+        <!-- Refresh cluster -->
+        <div class="refresh-cluster">
+          <button id="refreshNowBtn" class="icon-btn" type="button" title="Refresh all feeds & snapshots now (R)" aria-label="Refresh now">
+            <svg class="refresh-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            <span id="refreshCountdown" class="mono">60s</span>
+          </button>
+          <select id="refreshIntervalSelect" class="interval-select" aria-label="Auto-refresh interval">
+            <option value="30">30s</option>
+            <option value="60" selected>60s</option>
+            <option value="120">2m</option>
+            <option value="0">Off</option>
+          </select>
+        </div>
+
+        <!-- Theme toggle -->
+        <button id="themeToggleBtn" class="icon-btn" type="button" aria-label="Toggle Light/Dark theme" title="Toggle Daylight / Dark Mode">
+          <svg id="themeIconSun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+          <svg id="themeIconMoon" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Command Deck: Corridor Switcher + Travel Direction Switcher -->
+    <div class="command-deck">
+      <!-- Top Corridor Switcher: I-80 (Donner Pass), US-50 (Echo Summit), SR-88 (Carson Pass) -->
+      <nav class="corridor-nav-bar" aria-label="Sierra Highway Corridors">
+        <button type="button" class="corridor-tab active" data-corridor="i80" aria-pressed="true">
+          <div class="corridor-tab-top">
+            <span class="corridor-tab-shield shield-i80">I-80</span>
+            <span class="corridor-tab-status" id="corridorStatus_i80">…</span>
+          </div>
+          <span class="corridor-tab-text">
+            <span class="corridor-tab-name"><span class="name-full">Donner Pass · Kings Beach</span><span class="name-short">Donner Pass</span></span>
+            <span class="corridor-tab-span">Colfax ↔ Truckee · SR-267 / 89 / 28</span>
+          </span>
+        </button>
+        <button type="button" class="corridor-tab" data-corridor="us50" aria-pressed="false">
+          <div class="corridor-tab-top">
+            <span class="corridor-tab-shield shield-us50">US-50</span>
+            <span class="corridor-tab-status" id="corridorStatus_us50">…</span>
+          </div>
+          <span class="corridor-tab-text">
+            <span class="corridor-tab-name"><span class="name-full">Echo Summit · Heavenly</span><span class="name-short">Echo Summit</span></span>
+            <span class="corridor-tab-span">Placerville ↔ Heavenly · SR-89 ↔ SR-88</span>
+          </span>
+        </button>
+        <button type="button" class="corridor-tab" data-corridor="sr88" aria-pressed="false">
+          <div class="corridor-tab-top">
+            <span class="corridor-tab-shield shield-sr88">SR-88</span>
+            <span class="corridor-tab-status" id="corridorStatus_sr88">…</span>
+          </div>
+          <span class="corridor-tab-text">
+            <span class="corridor-tab-name"><span class="name-full">Carson Pass · Kirkwood</span><span class="name-short">Carson Pass</span></span>
+            <span class="corridor-tab-span">Jackson ↔ Kirkwood · SR-89 ↔ US-50</span>
+          </span>
+        </button>
+      </nav>
+
+      <!-- Top Travel Direction Switcher (drives all corridor alerts, connecting legs, updates & camera subset) -->
+      <section class="direction-hero-bar" aria-label="Travel Direction">
+        <div class="direction-hero-left">
+          <span class="eyebrow direction-eyebrow">TRAVEL DIRECTION</span>
+          <div class="direction-chips" role="group" aria-label="Select Travel Direction">
+            <button type="button" class="dir-chip active" data-order="eb" aria-pressed="true" title="Eastbound (auto-selects Eastbound cameras)">
+              <span class="dir-chip-tag" id="dirBtnTagEB">Eastbound · To Tahoe</span>
+              <span class="dir-chip-route route-full" id="dirBtnRouteEB">Colfax → Truckee → Kings Beach</span>
+              <span class="dir-chip-route route-short" id="dirBtnRouteEBShort">Colfax → Kings Beach</span>
+            </button>
+            <button type="button" class="dir-chip" data-order="wb" aria-pressed="false" title="Westbound (auto-selects Westbound cameras)">
+              <span class="dir-chip-tag" id="dirBtnTagWB">Westbound · From Tahoe</span>
+              <span class="dir-chip-route route-full" id="dirBtnRouteWB">Kings Beach → Truckee → Colfax</span>
+              <span class="dir-chip-route route-short" id="dirBtnRouteWBShort">Kings Beach → Colfax</span>
+            </button>
+          </div>
+        </div>
+        <div class="direction-hero-right">
+          <span class="mono small muted" id="directionModeSummary">Eastbound I-80 + Truckee → Kings Beach · Showing Eastbound cams</span>
+        </div>
+      </section>
+    </div>
+
+    <!-- Compact High-Visibility Road Closure Banner (hidden when zero closures) -->
+    <section id="closureAlertBanner" class="closure-alert-banner hidden" role="alert" aria-live="polite"></section>
+
+    <!-- Full Route Status Strip: 4-Leg Glanceable Monitor -->
+    <section id="routeStatusStrip" class="route-status-strip" aria-label="Route closure and chain status monitor">
+      <div class="route-strip-header">
+        <div class="route-strip-title-group">
+          <span class="eyebrow">ROUTE CLOSURE &amp; STATUS MONITOR</span>
+          <span class="mono muted small" id="routeStripBreadcrumb">Colfax → I-80 EB → Truckee → SR-267 SB / SR-89 SB → SR-28 EB → Kings Beach</span>
+        </div>
+        <button id="truckToggleBtn" class="truck-toggle-btn" type="button" aria-pressed="false" title="Show or hide commercial truck closures and chain restrictions">
+          <span class="truck-toggle-dot"></span>
+          <span id="truckToggleLabel">Truck Info: Off</span>
+        </button>
+      </div>
+      <div id="routeLegCards" class="route-leg-grid">
+        <div class="route-leg-card">Checking live road closures…</div>
+      </div>
+    </section>
+
+    <!-- Camera Toolbar / Filters (Driver-First: Live Cameras immediately after Route Status) -->
+    <section class="toolbar" aria-label="Camera filters and view controls">
+      <div class="toolbar-group toolbar-chips-group">
+        <div class="filter-chips" role="group" aria-label="Filter cameras">
+          <button type="button" class="chip active" data-filter="east">Eastbound <span class="chip-count" id="countEast">7</span></button>
+          <button type="button" class="chip" data-filter="west">Westbound <span class="chip-count" id="countWest">6</span></button>
+          <button type="button" class="chip" data-filter="all">All <span class="chip-count" id="countAll">13</span></button>
+          <button type="button" class="chip" data-filter="summit">Summit <span class="chip-count" id="countSummit">6</span></button>
+          <button type="button" class="chip" data-filter="favorites">★ Saved <span class="chip-count" id="countFav">0</span></button>
+        </div>
+      </div>
+
+      <div class="toolbar-group toolbar-right">
+        <!-- Always-On Live Stream Toggle -->
+        <div class="segmented seg-playback" role="group" aria-label="Feed Playback Mode">
+          <button type="button" class="seg-btn active" data-playback="live" title="Automatically run live HLS video streams on visible cameras">
+            <span class="live-dot-inline"></span>
+            <span class="seg-label-full">Live Streams</span>
+            <span class="seg-label-short">Live</span>
+          </button>
+          <button type="button" class="seg-btn" data-playback="snapshot" title="Use lightweight 1-minute snapshots instead of continuous video">
+            <span class="seg-label-full">Snapshots</span>
+            <span class="seg-label-short">Snaps</span>
+          </button>
+        </div>
+
+        <!-- View Mode -->
+        <div class="segmented seg-view" role="group" aria-label="Display layout">
+          <button type="button" class="seg-btn active" data-view="grid" title="Standard Grid View">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Grid</span>
+          </button>
+          <button type="button" class="seg-btn" data-view="wall" title="Compact Monitoring Wall">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="5" height="7" rx="1"/><rect x="9.5" y="3" width="5" height="7" rx="1"/><rect x="17" y="3" width="5" height="7" rx="1"/><rect x="2" y="14" width="5" height="7" rx="1"/><rect x="9.5" y="14" width="5" height="7" rx="1"/><rect x="17" y="14" width="5" height="7" rx="1"/></svg>
+            <span>Wall</span>
+          </button>
+          <button type="button" class="seg-btn" data-view="map" title="Interactive Corridor Map">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+            <span>Map</span>
+          </button>
+        </div>
+
+        <!-- Quick Search -->
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input id="cameraSearchInput" type="search" placeholder="Filter by location…" aria-label="Filter cameras by location" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Error / Notice Banner -->
+    <div id="feedNotice" class="feed-notice hidden" role="status"></div>
+
+    <!-- Camera Grid / Wall -->
+    <section id="cameraGrid" class="camera-grid" aria-label="Live Traffic Camera Feeds"></section>
+
+    <!-- Corridor Map View -->
+    <section id="mapSection" class="map-section hidden" aria-label="Interactive Sierra Corridor Map">
+      <div id="corridorMap" class="corridor-map map-style-road"></div>
+      <div class="map-style-toggle" role="group" aria-label="Map basemap style">
+        <button type="button" class="seg-btn active" data-map-style="road">Road Map</button>
+        <button type="button" class="seg-btn" data-map-style="topo">Sierra Topo</button>
+      </div>
+      <div class="map-legend-overlay">
+        <span><i class="map-dot dot-low"></i> Foothills (&lt;5.5k)</span>
+        <span><i class="map-dot dot-mid"></i> High Sierra</span>
+        <span><i class="map-dot dot-summit"></i> Summit (&gt;6.5k)</span>
+        <span><i class="map-dot dot-chain"></i> Chains</span>
+        <span><i class="map-dot dot-closed"></i> Closure</span>
+      </div>
+    </section>
+
+    <!-- Interactive Sierra Elevation Profile -->
+    <section class="elevation-card" aria-label="Corridor Elevation Profile">
+      <div class="elevation-header">
+        <div class="elevation-title-group">
+          <span class="eyebrow">CORRIDOR ELEVATION PROFILE</span>
+          <span class="elevation-meta mono" id="elevationSubtitle">Colfax (MP 134.6) → Donner Summit (7,221 ft) → Truckee (MP 190.4)</span>
+        </div>
+        <div class="elevation-legend">
+          <span class="legend-item"><span class="legend-swatch swatch-cam"></span>Camera</span>
+          <span class="legend-item"><span class="legend-swatch swatch-summit"></span>Summit (&gt;6,500 ft)</span>
+          <span class="legend-item" id="legendChainItem"><span class="legend-swatch swatch-chain"></span>Chain Control</span>
+          <span class="legend-item hidden" id="legendClosureItem"><span class="legend-swatch swatch-closure"></span>Road Closure</span>
+        </div>
+      </div>
+      <div class="elevation-chart-wrap" id="elevationChartWrap">
+        <svg id="elevationSvg" viewBox="0 0 1000 155" role="img" aria-label="Interactive elevation profile of cameras along the active corridor"></svg>
+        <div id="elevationTooltip" class="elevation-tooltip hidden"></div>
+      </div>
+    </section>
+
+    <!-- Collapsible Chain Controls, Closures & Electronic Highway Signs Panel -->
+    <section id="conditionsDrawer" class="conditions-drawer collapsed" aria-label="Live Closures, Chain Controls and Highway Signs">
+      <div class="conditions-drawer-header" id="conditionsDrawerToggle" role="button" tabindex="0" aria-expanded="false">
+        <div class="conditions-summary-left">
+          <span class="conditions-badge" id="conditionsDrawerBadge">ROAD STATUS</span>
+          <span class="conditions-summary-text" id="conditionsSummaryText">Fetching live Caltrans chain controls and highway message signs…</span>
+        </div>
+        <div class="conditions-summary-right">
+          <span class="mono muted small" id="conditionsCounts"></span>
+          <svg class="chevron-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </div>
+      </div>
+
+      <div class="conditions-drawer-body" id="conditionsDrawerBody">
+        <div class="conditions-drawer-inner">
+          <!-- Mobile & iPad internal tabs (hidden on wide desktop where all 3 columns show side-by-side) -->
+          <div class="conditions-mobile-tabs" id="conditionsTabs" role="tablist" aria-label="Conditions detail sections">
+            <button type="button" class="cond-tab-btn active" data-cond-tab="closures" role="tab" aria-selected="true">
+              Closures <span class="chip-count" id="tabCountClosures">0</span>
+            </button>
+            <button type="button" class="cond-tab-btn" data-cond-tab="chains" role="tab" aria-selected="false">
+              Chains <span class="chip-count" id="tabCountChains">0</span>
+            </button>
+            <button type="button" class="cond-tab-btn" data-cond-tab="signs" role="tab" aria-selected="false">
+              Signs <span class="chip-count" id="tabCountSigns">0</span>
+            </button>
+          </div>
+
+          <div class="conditions-grid conditions-grid-3">
+            <div class="conditions-col tab-active" data-cond-col="closures">
+              <div class="subpanel-header">
+                <h3 id="closuresColTitle">Road Closures &amp; Bulletins (Eastbound)</h3>
+                <span class="mono muted small">Caltrans LCS + CHIN</span>
+              </div>
+              <div id="roadClosuresList" class="chain-list">
+                <div class="empty-note">Checking corridor closures…</div>
+              </div>
+            </div>
+
+            <div class="conditions-col" data-cond-col="chains">
+              <div class="subpanel-header">
+                <h3 id="chainsColTitle">Chain Controls (Eastbound)</h3>
+                <span class="mono muted small">Caltrans D3/D10 Live</span>
+              </div>
+              <div id="chainControlList" class="chain-list">
+                <div class="empty-note">Loading chain controls…</div>
+              </div>
+            </div>
+
+            <div class="conditions-col" data-cond-col="signs">
+              <div class="subpanel-header">
+                <h3 id="cmsColTitle">Electronic Highway Signs</h3>
+                <span class="mono muted small">Overhead CMS Signs</span>
+              </div>
+              <div id="cmsSignList" class="cms-grid">
+                <div class="empty-note">Loading highway signs…</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Updates Section: CHP & Caltrans (adapts per active corridor) -->
+    <section id="liveUpdatesSection" class="updates-card" aria-label="Latest highway updates from CHP and Caltrans">
+      <div class="updates-header">
+        <div class="updates-title-group">
+          <span class="eyebrow" id="updatesEyebrow">LIVE I-80 UPDATES · CHP TRUCKEE &amp; CALTRANS D3</span>
+          <span class="updates-live-meta mono small muted" id="updatesSyncMeta">Auto-refreshing every 60s</span>
+        </div>
+        <div class="updates-controls">
+          <div class="segmented" role="group" aria-label="Filter live updates">
+            <button type="button" class="seg-btn active" data-updates-tab="all">All</button>
+            <button type="button" class="seg-btn" data-updates-tab="chp" id="updatesChpTabBtn">CHP Truckee</button>
+            <button type="button" class="seg-btn" data-updates-tab="caltrans" id="updatesCaltransTabBtn">Caltrans D3</button>
+          </div>
+          <div class="updates-x-links" id="updatesXLinks">
+            <a class="x-link-pill" href="https://x.com/search?q=from%3ACHP_Truckee%20(80%20OR%20Donner%20OR%20Truckee%20OR%20267%20OR%2089)&f=live" target="_blank" rel="noopener noreferrer">
+              <span>𝕏 @CHP_Truckee ↗</span>
+            </a>
+            <a class="x-link-pill" href="https://x.com/search?q=from%3ACaltransDist3%20(80%20OR%20Donner%20OR%20Truckee%20OR%20267%20OR%2028)&f=live" target="_blank" rel="noopener noreferrer">
+              <span>𝕏 @CaltransDist3 ↗</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div id="liveUpdatesFeed" class="updates-feed">
+        <div class="empty-note">Loading live CHP &amp; Caltrans updates…</div>
+      </div>
+      <div id="updatesXNote" class="updates-x-note hidden"></div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-left">
+        <span>Live data via <strong>Caltrans Districts 3 &amp; 10 CWWP2 + CHP CAD</strong></span>
+        <span class="dot">·</span>
+        <span id="lastSyncedLabel" class="mono">Syncing…</span>
+      </div>
+      <div class="footer-right">
+        <a href="https://quickmap.dot.ca.gov/" target="_blank" rel="noopener noreferrer">Caltrans QuickMap ↗</a>
+        <span class="dot">·</span>
+        <a id="footerRoadsLink" href="https://roads.dot.ca.gov/?roadnumber=80" target="_blank" rel="noopener noreferrer">Caltrans I-80 Conditions ↗</a>
+        <span class="dot footer-keys-sep">·</span>
+        <span class="muted footer-keys">Keys: <kbd>←</kbd>/<kbd>→</kbd> step · <kbd>R</kbd> refresh · <kbd>Esc</kbd> close</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Camera Inspector Modal (Full View · Live HLS · 3-Hr Time-Lapse) -->
+  <div id="cameraModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <div class="modal-title-row">
+            <h2 id="modalTitle">Hwy 80 at Donner Summit</h2>
+            <span id="modalDirectionBadge" class="dir-badge">EB</span>
+            <span id="modalChainBadge" class="chain-inline-badge hidden">R-2</span>
+          </div>
+          <div id="modalSubtitle" class="modal-subtitle mono"></div>
+        </div>
+        <div class="modal-header-actions">
+          <button id="modalFavBtn" class="icon-btn" type="button" title="Save camera to favorites" aria-label="Save camera">★</button>
+          <button id="modalPrevBtn" class="icon-btn" type="button" title="Previous camera (←)" aria-label="Previous camera">←</button>
+          <button id="modalNextBtn" class="icon-btn" type="button" title="Next camera (→)" aria-label="Next camera">→</button>
+          <button id="modalCloseBtn" class="icon-btn modal-close" type="button" title="Close (Esc)" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <!-- Mode Switcher Bar -->
+      <div class="modal-mode-bar">
+        <div class="segmented" role="tablist" aria-label="Camera Feed Mode">
+          <button type="button" class="seg-btn active" data-modal-mode="snapshot" role="tab">Snapshot</button>
+          <button type="button" class="seg-btn" data-modal-mode="video" role="tab">
+            <span class="live-dot-inline"></span> Live Video
+          </button>
+          <button type="button" class="seg-btn" data-modal-mode="timelapse" role="tab">3-Hr Lapse</button>
+        </div>
+        <div class="modal-mode-status mono small muted" id="modalModeStatus">Auto-updating 1 min snapshot</div>
+      </div>
+
+      <!-- Media Stage -->
+      <div class="modal-stage">
+        <img id="modalSnapshotImg" class="modal-media" alt="Traffic camera feed" />
+        <video id="modalVideoEl" class="modal-media hidden" controls playsinline muted autoplay></video>
+        <div id="modalStageOverlay" class="stage-overlay hidden"></div>
+      </div>
+
+      <!-- Time-Lapse Scrubber Controls (shown only in timelapse mode) -->
+      <div id="timelapseControls" class="timelapse-controls hidden">
+        <div class="tl-actions-row">
+          <button id="tlPlayBtn" class="btn-primary-sm" type="button">▶ Play</button>
+          <button id="tlSpeedBtn" class="icon-btn mono small" type="button" title="Playback speed">1x</button>
+          <span id="tlLabel" class="tl-label mono">Now</span>
+        </div>
+        <div class="tl-scrubber-wrap">
+          <input id="tlSlider" type="range" min="0" max="12" value="12" step="1" aria-label="Time-lapse timeline" />
+          <div class="tl-ticks mono">
+            <span>-3h</span>
+            <span>-2h</span>
+            <span>-1h</span>
+            <span>Now</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Metadata Footer -->
+      <div class="modal-footer">
+        <div class="modal-meta-grid" id="modalMetaGrid"></div>
+        <div class="modal-links">
+          <a id="modalMapsLink" href="#" target="_blank" rel="noopener noreferrer" class="text-link">Open in Google Maps ↗</a>
+          <a id="modalRawImgLink" href="#" target="_blank" rel="noopener noreferrer" class="text-link">Open Raw Snapshot ↗</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="js/00-corridors.js" defer></script>
+  <script src="js/01-state.js" defer></script>
+  <script src="js/02-feeds.js" defer></script>
+  <script src="js/03-closures.js" defer></script>
+  <script src="js/04-updates-elev.js" defer></script>
+  <script src="js/05-cameras.js" defer></script>
+  <script src="js/06-map-modal.js" defer></script>
+</body>
+</html>

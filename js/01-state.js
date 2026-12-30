@@ -1,0 +1,546 @@
+/* ==========================================================================
+   Application State, DOM Registry, Corridor/Direction Switching & Events
+   (Static corridor definitions live in js/00-corridors.js)
+   ========================================================================== */
+
+const state = {
+  corridor: 'i80',       // 'i80' | 'us50' | 'sr88'
+  camerasByCorridor: { i80: [], us50: [], sr88: [] },
+  cameras: [],
+  chainControlsByCorridor: {
+    i80: { main: [], conn: [] },
+    us50: { main: [], conn: [] },
+    sr88: { main: [], conn: [] }
+  },
+  lcsByCorridor: { i80: [], us50: [], sr88: [] },
+  cmsByCorridor: { i80: [], us50: [], sr88: [] },
+  rawRoadsData: null,
+  liveUpdates: [],
+  xApiConfigured: false,
+  updatesTab: 'all',     // 'all' | 'chp' | 'caltrans'
+  roadClosures: [],
+  routeLegStatus: [],
+  cmsSigns: [],
+  showTruckInfo: localStorage.getItem('i80_show_trucks') === 'true',
+  closureBannerExpanded: false,
+  activeConditionsTab: 'closures', // 'closures' | 'chains' | 'signs' (mobile/iPad drawer tabs)
+  userPickedConditionsTab: false,
+  order: 'eb',           // 'eb' | 'wb'
+  filter: 'east',        // Auto-matches travel direction; 'all' only when user clicks All
+  search: '',
+  view: 'grid',          // 'grid' | 'wall' | 'map'
+  playbackMode: 'live',  // 'live' | 'snapshot'
+  refreshSeconds: 60,
+  countdown: 60,
+  cacheBust: Date.now(),
+  favorites: new Set(JSON.parse(localStorage.getItem('i80_favs') || '[]')),
+  theme: localStorage.getItem('i80_theme') || 'dark',
+  activeCardStreams: new Map(),
+  streamTimers: [],
+  retryTimers: new Map(),
+  cardStreamObserver: null,
+  cmsPhaseIndex: 0,
+  // Modal state
+  modalCameraId: null,
+  modalMode: 'video',
+  modalHls: null,
+  tlPlaying: false,
+  tlSpeed: 1,
+  tlIndex: 12,
+  tlTimer: null,
+  // Map state
+  map: null,
+  mapTileLayer: null,
+  mapMarkersLayer: null,
+  mapStyle: 'road',
+  hasHlsProxy: false
+};
+
+// DOM References
+const dom = {
+  highwayShield: document.getElementById('highwayShield'),
+  headerTitleText: document.getElementById('headerTitleText'),
+  headerDirBadge: document.getElementById('headerDirBadge'),
+  headerCorridorSubtitle: document.getElementById('headerCorridorSubtitle'),
+  headerElevSummary: document.getElementById('headerElevSummary'),
+  dirBtnRouteEB: document.getElementById('dirBtnRouteEB'),
+  dirBtnRouteEBShort: document.getElementById('dirBtnRouteEBShort'),
+  dirBtnTagEB: document.getElementById('dirBtnTagEB'),
+  dirBtnRouteWB: document.getElementById('dirBtnRouteWB'),
+  dirBtnRouteWBShort: document.getElementById('dirBtnRouteWBShort'),
+  dirBtnTagWB: document.getElementById('dirBtnTagWB'),
+  directionModeSummary: document.getElementById('directionModeSummary'),
+  routeStripBreadcrumb: document.getElementById('routeStripBreadcrumb'),
+  liveCameraCount: document.getElementById('liveCameraCount'),
+  chainBannerPill: document.getElementById('chainBannerPill'),
+  refreshNowBtn: document.getElementById('refreshNowBtn'),
+  refreshCountdown: document.getElementById('refreshCountdown'),
+  refreshIntervalSelect: document.getElementById('refreshIntervalSelect'),
+  themeToggleBtn: document.getElementById('themeToggleBtn'),
+  themeIconSun: document.getElementById('themeIconSun'),
+  themeIconMoon: document.getElementById('themeIconMoon'),
+  closureAlertBanner: document.getElementById('closureAlertBanner'),
+  routeLegCards: document.getElementById('routeLegCards'),
+  truckToggleBtn: document.getElementById('truckToggleBtn'),
+  truckToggleLabel: document.getElementById('truckToggleLabel'),
+  elevationChartWrap: document.getElementById('elevationChartWrap'),
+  elevationSvg: document.getElementById('elevationSvg'),
+  elevationSubtitle: document.getElementById('elevationSubtitle'),
+  elevationTooltip: document.getElementById('elevationTooltip'),
+  legendChainItem: document.getElementById('legendChainItem'),
+  legendClosureItem: document.getElementById('legendClosureItem'),
+  conditionsDrawer: document.getElementById('conditionsDrawer'),
+  conditionsDrawerToggle: document.getElementById('conditionsDrawerToggle'),
+  conditionsDrawerBadge: document.getElementById('conditionsDrawerBadge'),
+  conditionsSummaryText: document.getElementById('conditionsSummaryText'),
+  conditionsCounts: document.getElementById('conditionsCounts'),
+  conditionsTabs: document.getElementById('conditionsTabs'),
+  tabCountClosures: document.getElementById('tabCountClosures'),
+  tabCountChains: document.getElementById('tabCountChains'),
+  tabCountSigns: document.getElementById('tabCountSigns'),
+  closuresColTitle: document.getElementById('closuresColTitle'),
+  chainsColTitle: document.getElementById('chainsColTitle'),
+  cmsColTitle: document.getElementById('cmsColTitle'),
+  roadClosuresList: document.getElementById('roadClosuresList'),
+  chainControlList: document.getElementById('chainControlList'),
+  cmsSignList: document.getElementById('cmsSignList'),
+  updatesEyebrow: document.getElementById('updatesEyebrow'),
+  updatesChpTabBtn: document.getElementById('updatesChpTabBtn'),
+  updatesCaltransTabBtn: document.getElementById('updatesCaltransTabBtn'),
+  updatesXLinks: document.getElementById('updatesXLinks'),
+  liveUpdatesFeed: document.getElementById('liveUpdatesFeed'),
+  updatesSyncMeta: document.getElementById('updatesSyncMeta'),
+  updatesXNote: document.getElementById('updatesXNote'),
+  cameraSearchInput: document.getElementById('cameraSearchInput'),
+  countEast: document.getElementById('countEast'),
+  countWest: document.getElementById('countWest'),
+  countAll: document.getElementById('countAll'),
+  countSummit: document.getElementById('countSummit'),
+  countFav: document.getElementById('countFav'),
+  feedNotice: document.getElementById('feedNotice'),
+  cameraGrid: document.getElementById('cameraGrid'),
+  mapSection: document.getElementById('mapSection'),
+  corridorMap: document.getElementById('corridorMap'),
+  lastSyncedLabel: document.getElementById('lastSyncedLabel'),
+  footerRoadsLink: document.getElementById('footerRoadsLink'),
+  // Modal
+  modal: document.getElementById('cameraModal'),
+  modalBackdrop: document.getElementById('modalBackdrop'),
+  modalTitle: document.getElementById('modalTitle'),
+  modalDirectionBadge: document.getElementById('modalDirectionBadge'),
+  modalChainBadge: document.getElementById('modalChainBadge'),
+  modalSubtitle: document.getElementById('modalSubtitle'),
+  modalFavBtn: document.getElementById('modalFavBtn'),
+  modalPrevBtn: document.getElementById('modalPrevBtn'),
+  modalNextBtn: document.getElementById('modalNextBtn'),
+  modalCloseBtn: document.getElementById('modalCloseBtn'),
+  modalModeStatus: document.getElementById('modalModeStatus'),
+  modalSnapshotImg: document.getElementById('modalSnapshotImg'),
+  modalVideoEl: document.getElementById('modalVideoEl'),
+  modalStageOverlay: document.getElementById('modalStageOverlay'),
+  timelapseControls: document.getElementById('timelapseControls'),
+  tlPlayBtn: document.getElementById('tlPlayBtn'),
+  tlSpeedBtn: document.getElementById('tlSpeedBtn'),
+  tlSlider: document.getElementById('tlSlider'),
+  tlLabel: document.getElementById('tlLabel'),
+  modalMetaGrid: document.getElementById('modalMetaGrid'),
+  modalMapsLink: document.getElementById('modalMapsLink'),
+  modalRawImgLink: document.getElementById('modalRawImgLink')
+};
+
+function getCorridorConfig(id = state.corridor) {
+  return CORRIDORS[id] || CORRIDORS.i80;
+}
+
+/* ==========================================================================
+   Initialization
+   ========================================================================== */
+async function init() {
+  applyTheme(state.theme);
+  updateTruckToggleUI();
+  syncDirectionChrome();
+  bindEvents();
+  setupElevationResizeObserver();
+  await detectHlsProxy();
+  await fetchAllFeeds();
+  startTimers();
+}
+
+function setupElevationResizeObserver() {
+  if (typeof ResizeObserver === 'undefined' || !dom.elevationChartWrap) return;
+  let resizeTimer = null;
+  let lastWidth = dom.elevationChartWrap.clientWidth;
+  const ro = new ResizeObserver((entries) => {
+    const w = Math.round(entries[0]?.contentRect?.width || 0);
+    if (!w || Math.abs(w - lastWidth) < 8) return;
+    lastWidth = w;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (typeof renderElevationProfile === 'function') renderElevationProfile();
+    }, 100);
+  });
+  ro.observe(dom.elevationChartWrap);
+}
+
+function setActiveConditionsTab(tabName, isUserAction = false) {
+  state.activeConditionsTab = tabName;
+  if (isUserAction) state.userPickedConditionsTab = true;
+  document.querySelectorAll('[data-cond-tab]').forEach((btn) => {
+    const active = btn.dataset.condTab === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  document.querySelectorAll('[data-cond-col]').forEach((col) => {
+    col.classList.toggle('tab-active', col.dataset.condCol === tabName);
+  });
+}
+
+function syncDirectionChrome() {
+  const cfg = getCorridorConfig();
+  const isEB = state.order === 'eb';
+
+  document.querySelectorAll('[data-corridor]').forEach((btn) => {
+    const active = btn.dataset.corridor === state.corridor;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-order]').forEach((btn) => {
+    const active = btn.dataset.order === state.order;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-filter]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.filter === state.filter);
+  });
+
+  if (dom.highwayShield) {
+    dom.highwayShield.innerHTML = CORRIDOR_SHIELDS[cfg.id] || CORRIDOR_SHIELDS.i80;
+  }
+  if (dom.headerTitleText) {
+    dom.headerTitleText.innerHTML = isEB ? cfg.titleEB : cfg.titleWB;
+  }
+  if (dom.headerDirBadge) {
+    dom.headerDirBadge.textContent = isEB ? cfg.badgeEB : cfg.badgeWB;
+  }
+  if (dom.headerCorridorSubtitle) {
+    dom.headerCorridorSubtitle.textContent = cfg.subtitle;
+  }
+  if (dom.headerElevSummary) {
+    dom.headerElevSummary.textContent = isEB ? cfg.elevSummaryEB : cfg.elevSummaryWB;
+  }
+  if (dom.dirBtnRouteEB) dom.dirBtnRouteEB.textContent = cfg.dirBtnEB.route;
+  if (dom.dirBtnRouteEBShort) dom.dirBtnRouteEBShort.textContent = cfg.dirBtnEB.shortRoute || cfg.dirBtnEB.route;
+  if (dom.dirBtnTagEB) dom.dirBtnTagEB.textContent = cfg.dirBtnEB.tag;
+  if (dom.dirBtnRouteWB) dom.dirBtnRouteWB.textContent = cfg.dirBtnWB.route;
+  if (dom.dirBtnRouteWBShort) dom.dirBtnRouteWBShort.textContent = cfg.dirBtnWB.shortRoute || cfg.dirBtnWB.route;
+  if (dom.dirBtnTagWB) dom.dirBtnTagWB.textContent = cfg.dirBtnWB.tag;
+
+  if (dom.routeStripBreadcrumb) {
+    dom.routeStripBreadcrumb.textContent = isEB ? cfg.breadcrumbEB : cfg.breadcrumbWB;
+  }
+  if (dom.closuresColTitle) {
+    dom.closuresColTitle.textContent = isEB ? cfg.closuresTitleEB : cfg.closuresTitleWB;
+  }
+  if (dom.chainsColTitle) {
+    dom.chainsColTitle.textContent = isEB ? cfg.chainsTitleEB : cfg.chainsTitleWB;
+  }
+  if (dom.cmsColTitle) {
+    dom.cmsColTitle.textContent = isEB ? cfg.cmsTitleEB : cfg.cmsTitleWB;
+  }
+  if (dom.updatesEyebrow) dom.updatesEyebrow.textContent = cfg.updatesEyebrow;
+  if (dom.updatesChpTabBtn) dom.updatesChpTabBtn.textContent = cfg.chpTabLabel;
+  if (dom.updatesCaltransTabBtn) dom.updatesCaltransTabBtn.textContent = cfg.caltransTabLabel;
+  if (dom.updatesXLinks) {
+    dom.updatesXLinks.innerHTML = cfg.xLinks
+      .map((l) => `<a class="x-link-pill" href="${escapeHtml(l.href)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(l.title || '')}"><span>${escapeHtml(l.label)}</span></a>`)
+      .join('');
+  }
+  if (dom.footerRoadsLink) {
+    dom.footerRoadsLink.href = cfg.roadsLink.href;
+    dom.footerRoadsLink.textContent = cfg.roadsLink.label;
+  }
+  updateDirectionSummary();
+}
+
+function updateDirectionSummary() {
+  if (!dom.directionModeSummary) return;
+  const cfg = getCorridorConfig();
+  const isEB = state.order === 'eb';
+  const routeLabel = isEB ? cfg.routeLabelEB : cfg.routeLabelWB;
+  const visibleCount = typeof getVisibleCameras === 'function' ? getVisibleCameras().length : 0;
+  const filterLabels = {
+    east: `${visibleCount} Eastbound cam${visibleCount === 1 ? '' : 's'}`,
+    west: `${visibleCount} Westbound cam${visibleCount === 1 ? '' : 's'}`,
+    all: `All ${visibleCount} cam${visibleCount === 1 ? '' : 's'}`,
+    summit: `${visibleCount} Summit Zone cam${visibleCount === 1 ? '' : 's'}`,
+    favorites: `${visibleCount} Saved cam${visibleCount === 1 ? '' : 's'}`
+  };
+  dom.directionModeSummary.textContent = `${routeLabel} · Showing ${filterLabels[state.filter] || `${visibleCount} cams`}`;
+}
+
+function syncActiveCorridorSlice() {
+  state.cameras = state.camerasByCorridor[state.corridor] || [];
+  state.cmsSigns = state.cmsByCorridor[state.corridor] || [];
+}
+
+function setCorridor(corridorId) {
+  if (!CORRIDORS[corridorId]) return;
+  state.corridor = corridorId;
+  state.filter = state.order === 'eb' ? 'east' : 'west';
+  state.search = '';
+  state.closureBannerExpanded = false;
+  state.userPickedConditionsTab = false;
+  if (dom.cameraSearchInput) dom.cameraSearchInput.value = '';
+
+  syncActiveCorridorSlice();
+  syncDirectionChrome();
+  updateHeaderStats();
+  computeClosuresAndRouteLegs(state.rawRoadsData);
+  renderClosureBannerAndRouteStrip();
+  renderChainControlsAndCms();
+  renderLiveUpdates();
+  renderElevationProfile();
+  renderCameras();
+  if (state.view === 'map') renderMapMarkers();
+  updateDirectionSummary();
+}
+
+function setTravelDirection(order) {
+  state.order = order === 'wb' ? 'wb' : 'eb';
+  state.filter = state.order === 'eb' ? 'east' : 'west';
+  state.closureBannerExpanded = false;
+  state.userPickedConditionsTab = false;
+  syncDirectionChrome();
+  computeClosuresAndRouteLegs(state.rawRoadsData);
+  renderClosureBannerAndRouteStrip();
+  renderChainControlsAndCms();
+  renderLiveUpdates();
+  renderElevationProfile();
+  renderCameras();
+  if (state.view === 'map') renderMapMarkers();
+  updateDirectionSummary();
+}
+
+function updateTruckToggleUI() {
+  dom.truckToggleBtn.classList.toggle('active', state.showTruckInfo);
+  dom.truckToggleBtn.setAttribute('aria-pressed', String(state.showTruckInfo));
+  dom.truckToggleLabel.textContent = state.showTruckInfo ? 'Truck Info: On' : 'Truck Info: Off';
+}
+
+async function detectHlsProxy() {
+  try {
+    const res = await fetch('/api/health', { cache: 'no-store' });
+    if (res.ok) {
+      state.hasHlsProxy = true;
+      const data = await res.json().catch(() => ({}));
+      state.xApiConfigured = Boolean(data.xApiConfigured);
+      return;
+    }
+  } catch {
+    // Fallback check for older /proxy/health path
+  }
+  try {
+    const res = await fetch('/proxy/health', { method: 'HEAD', cache: 'no-store' });
+    state.hasHlsProxy = res.ok;
+  } catch {
+    state.hasHlsProxy = false;
+  }
+}
+
+function resolveStreamUrl(rawUrl) {
+  if (!rawUrl) return '';
+  if (state.hasHlsProxy && rawUrl.startsWith('https://wzmedia.dot.ca.gov/')) {
+    return `/api/hls?url=${encodeURIComponent(rawUrl)}`;
+  }
+  return rawUrl;
+}
+
+function applyTheme(theme) {
+  state.theme = theme;
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('i80_theme', theme);
+  dom.themeIconSun.classList.toggle('hidden', theme === 'light');
+  dom.themeIconMoon.classList.toggle('hidden', theme === 'dark');
+  if (state.map) {
+    updateMapTiles();
+  }
+  if (typeof renderElevationProfile === 'function' && state.cameras.length > 0) {
+    renderElevationProfile();
+  }
+}
+
+function openConditionsDrawer(preferredTab = null) {
+  if (preferredTab) {
+    setActiveConditionsTab(preferredTab, true);
+  }
+  if (dom.conditionsDrawer.classList.contains('collapsed')) {
+    dom.conditionsDrawer.classList.remove('collapsed');
+    dom.conditionsDrawerToggle.setAttribute('aria-expanded', 'true');
+  }
+  dom.conditionsDrawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function bindEvents() {
+  dom.themeToggleBtn.addEventListener('click', () => {
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+  });
+
+  // Top Corridor Tabs (I-80 / US-50 / SR-88)
+  document.querySelectorAll('[data-corridor]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setCorridor(btn.dataset.corridor);
+    });
+  });
+
+  // Passenger Cars Only vs Include Truck Info toggle
+  dom.truckToggleBtn.addEventListener('click', () => {
+    state.showTruckInfo = !state.showTruckInfo;
+    localStorage.setItem('i80_show_trucks', String(state.showTruckInfo));
+    updateTruckToggleUI();
+    computeClosuresAndRouteLegs(state.rawRoadsData);
+    renderClosureBannerAndRouteStrip();
+    renderChainControlsAndCms();
+    renderLiveUpdates();
+    if (state.view === 'map') renderMapMarkers();
+  });
+
+  // Conditions Drawer mobile/iPad tabs
+  document.querySelectorAll('[data-cond-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setActiveConditionsTab(btn.dataset.condTab, true);
+    });
+  });
+
+  // Live Updates source filter tabs
+  document.querySelectorAll('[data-updates-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-updates-tab]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.updatesTab = btn.dataset.updatesTab;
+      renderLiveUpdates();
+    });
+  });
+
+  dom.refreshNowBtn.addEventListener('click', () => triggerManualRefresh());
+  dom.refreshIntervalSelect.addEventListener('change', (e) => {
+    state.refreshSeconds = Number(e.target.value);
+    state.countdown = state.refreshSeconds;
+    updateCountdownUI();
+  });
+
+  const toggleDrawer = () => {
+    const isCollapsed = dom.conditionsDrawer.classList.toggle('collapsed');
+    dom.conditionsDrawerToggle.setAttribute('aria-expanded', String(!isCollapsed));
+  };
+  dom.conditionsDrawerToggle.addEventListener('click', toggleDrawer);
+  dom.conditionsDrawerToggle.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleDrawer();
+    }
+  });
+  dom.chainBannerPill.addEventListener('click', () => openConditionsDrawer());
+
+  // Top Travel Direction Switcher
+  document.querySelectorAll('[data-order]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setTravelDirection(btn.dataset.order);
+    });
+  });
+
+  // Camera Subset Filter Chips
+  document.querySelectorAll('[data-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-filter]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.filter = btn.dataset.filter;
+      updateDirectionSummary();
+      renderElevationProfile();
+      renderCameras();
+      if (state.view === 'map') renderMapMarkers();
+    });
+  });
+
+  // Global Playback Mode toggle
+  document.querySelectorAll('[data-playback]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-playback]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.playbackMode = btn.dataset.playback;
+      if (state.playbackMode === 'live') {
+        startAllVisibleCardStreams();
+      } else {
+        destroyAllCardStreams();
+        syncAllCardButtonsToSnapshot();
+      }
+    });
+  });
+
+  dom.cameraSearchInput.addEventListener('input', (e) => {
+    state.search = e.target.value.trim().toLowerCase();
+    renderCameras();
+    if (state.view === 'map') renderMapMarkers();
+  });
+
+  document.querySelectorAll('[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-view]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.view = btn.dataset.view;
+      updateViewMode();
+    });
+  });
+
+  document.querySelectorAll('[data-map-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-map-style]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.mapStyle = btn.dataset.mapStyle;
+      dom.corridorMap.classList.toggle('map-style-road', state.mapStyle === 'road');
+      dom.corridorMap.classList.toggle('map-style-topo', state.mapStyle === 'topo');
+      updateMapTiles();
+    });
+  });
+
+  // Modal events
+  dom.modalBackdrop.addEventListener('click', closeModal);
+  dom.modalCloseBtn.addEventListener('click', closeModal);
+  dom.modalPrevBtn.addEventListener('click', () => stepModalCamera(-1));
+  dom.modalNextBtn.addEventListener('click', () => stepModalCamera(1));
+  dom.modalFavBtn.addEventListener('click', () => {
+    if (!state.modalCameraId) return;
+    toggleFavorite(state.modalCameraId);
+    updateModalFavButton();
+  });
+
+  document.querySelectorAll('[data-modal-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setModalMode(btn.dataset.modalMode);
+    });
+  });
+
+  dom.tlPlayBtn.addEventListener('click', toggleTimelapsePlay);
+  dom.tlSpeedBtn.addEventListener('click', () => {
+    state.tlSpeed = state.tlSpeed === 1 ? 2 : state.tlSpeed === 2 ? 0.5 : 1;
+    dom.tlSpeedBtn.textContent = `${state.tlSpeed}x`;
+    if (state.tlPlaying) {
+      stopTimelapseTimer();
+      startTimelapseTimer();
+    }
+  });
+  dom.tlSlider.addEventListener('input', (e) => {
+    state.tlIndex = Number(e.target.value);
+    renderTimelapseFrame();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (!dom.modal.classList.contains('hidden')) {
+      if (e.key === 'Escape') closeModal();
+      else if (e.key === 'ArrowLeft') stepModalCamera(-1);
+      else if (e.key === 'ArrowRight') stepModalCamera(1);
+    } else if (e.key === 'r' || e.key === 'R') {
+      triggerManualRefresh();
+    }
+  });
+}

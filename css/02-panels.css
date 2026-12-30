@@ -1,0 +1,687 @@
+/* ==========================================================================
+   Chain Controls, Closures & Electronic Highway Signs Drawer
+   ========================================================================== */
+.conditions-drawer {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.2s ease;
+}
+
+.conditions-drawer.has-chains {
+  border-color: var(--amber-border);
+}
+
+.conditions-drawer.has-closure {
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.conditions-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.72rem 1rem;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease;
+}
+
+.conditions-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.conditions-badge {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 0.22rem 0.55rem;
+  border-radius: 6px;
+  background: var(--highway-green-bg);
+  color: var(--highway-green);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.conditions-drawer.has-chains .conditions-badge {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber-border);
+}
+
+.conditions-drawer.has-closure .conditions-badge {
+  background: #dc2626;
+  color: #ffffff;
+  border: none;
+}
+
+.conditions-summary-text {
+  font-size: 0.84rem;
+  color: var(--text);
+  font-weight: 500;
+  line-height: 1.38;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.conditions-summary-right {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-shrink: 0;
+}
+
+.chevron-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 0.22s ease;
+}
+
+.conditions-drawer:not(.collapsed) .chevron-icon {
+  transform: rotate(180deg);
+}
+
+/* Smooth Grid Accordion Transition */
+.conditions-drawer-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  border-top: 1px solid var(--border);
+  background: var(--bg-inset);
+  transition: grid-template-rows 0.24s ease, border-color 0.2s ease;
+}
+
+.conditions-drawer.collapsed .conditions-drawer-body {
+  grid-template-rows: 0fr;
+  border-top-color: transparent;
+}
+
+.conditions-drawer-inner {
+  overflow: hidden;
+  padding: 0.95rem 1rem 1rem;
+  transition: padding 0.24s ease;
+}
+
+.conditions-drawer.collapsed .conditions-drawer-inner {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* Mobile & iPad Internal Tabs (hidden on desktop >960px) */
+.conditions-mobile-tabs {
+  display: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px;
+}
+
+.cond-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.35rem 0.5rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.cond-tab-btn.active {
+  background: var(--accent);
+  color: #06131f;
+}
+
+[data-theme="light"] .cond-tab-btn.active {
+  color: #ffffff;
+}
+
+.conditions-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 1.25rem;
+}
+
+.conditions-grid.conditions-grid-3 {
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 1rem;
+}
+
+.conditions-col {
+  min-width: 0;
+}
+
+.chain-row.closure-row {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: color-mix(in srgb, rgba(239, 68, 68, 0.16) 55%, var(--bg-card));
+}
+
+.chain-row.truck-closure-row {
+  border-color: rgba(249, 115, 22, 0.5);
+  background: color-mix(in srgb, rgba(249, 115, 22, 0.14) 50%, var(--bg-card));
+}
+
+.subpanel-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+
+.subpanel-header h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.chain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.chain-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.7rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.chain-row > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.chain-row.active-chain {
+  border-color: var(--amber-border);
+  background: color-mix(in srgb, var(--amber-bg) 35%, var(--bg-card));
+}
+
+.chain-loc {
+  font-weight: 600;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.chain-meta {
+  font-size: 0.73rem;
+  color: var(--text-secondary);
+  margin-top: 0.12rem;
+  overflow-wrap: anywhere;
+}
+
+.chain-pills {
+  display: flex;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.cc-tag {
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 0.16rem 0.45rem;
+  border-radius: 5px;
+  background: var(--highway-green-bg);
+  color: var(--highway-green);
+  white-space: nowrap;
+}
+
+.cc-tag.cc-warn {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber-border);
+}
+
+.cc-tag.cc-danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.cc-tag.cc-truck {
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-secondary);
+}
+
+/* Authentic Overhead Amber LED Highway Signs (CMS) */
+.cms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.6rem;
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.cms-sign {
+  background: #0a0c0e;
+  border: 2px solid #26303c;
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.cms-sign-loc {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.68rem;
+  color: #8b9db0;
+  font-family: var(--font-mono);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 0.28rem;
+}
+
+.cms-led-display {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.38;
+  text-align: center;
+  color: #ffb703;
+  text-shadow: 0 0 8px rgba(255, 183, 3, 0.55);
+  min-height: 3.35rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0.15rem 0;
+}
+
+.empty-note {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  padding: 0.65rem 0;
+}
+
+@media (hover: hover) {
+  .conditions-drawer-header:hover {
+    background: var(--bg-card-hover);
+  }
+}
+
+/* ==========================================================================
+   Live Corridor Updates Section (CHP & Caltrans)
+   ========================================================================== */
+.updates-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.8rem 1rem 0.88rem;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.updates-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
+.updates-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.updates-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.x-link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 34px;
+  padding: 0 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.updates-feed {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 0.55rem;
+  max-height: 270px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.update-item {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+  overflow: hidden;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.update-item.cat-closure {
+  border-color: rgba(239, 68, 68, 0.48);
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, rgba(239, 68, 68, 0.13) 48%, var(--bg-inset));
+}
+
+.update-item.cat-incident {
+  border-color: rgba(249, 115, 22, 0.45);
+  border-left-color: var(--truck-orange);
+}
+
+.update-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.update-source-row {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.update-source-handle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.update-source-badge {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.11rem 0.42rem;
+  border-radius: 4px;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.src-chp {
+  background: rgba(250, 204, 21, 0.16);
+  color: #facc15;
+  border: 1px solid rgba(250, 204, 21, 0.38);
+}
+
+.src-caltrans {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+[data-theme="light"] .src-chp {
+  background: rgba(202, 138, 4, 0.12);
+  color: #a16207;
+  border-color: rgba(202, 138, 4, 0.35);
+}
+
+[data-theme="light"] .src-caltrans {
+  color: #0369a1;
+}
+
+.update-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.67rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.update-title {
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.28;
+}
+
+.update-body {
+  font-size: 0.77rem;
+  color: var(--text-secondary);
+  line-height: 1.38;
+  word-break: break-word;
+}
+
+.updates-x-note {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 0.45rem;
+  line-height: 1.4;
+}
+
+@media (hover: hover) {
+  .x-link-pill:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .update-item:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-card-hover);
+  }
+}
+
+/* ==========================================================================
+   Toolbar / Filters
+   ========================================================================== */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.segmented {
+  display: inline-flex;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px;
+  gap: 2px;
+}
+
+.seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 30px;
+  padding: 0.32rem 0.65rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.79rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.seg-label-short {
+  display: none;
+}
+
+.seg-btn.active {
+  background: var(--accent);
+  color: #06131f;
+}
+
+[data-theme="light"] .seg-btn.active {
+  color: #ffffff;
+}
+
+.filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  flex-wrap: wrap;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 34px;
+  padding: 0.34rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.79rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.chip:active {
+  transform: scale(0.97);
+}
+
+.chip.active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.chip-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.7rem;
+  opacity: 0.85;
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-box svg {
+  position: absolute;
+  left: 0.65rem;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.search-box input {
+  height: 36px;
+  width: 190px;
+  padding: 0 0.75rem 0 2rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  outline: none;
+  transition: border-color 0.15s ease, width 0.2s ease;
+}
+
+.search-box input:focus {
+  border-color: var(--accent);
+  width: 220px;
+}
+
+.search-box input::placeholder {
+  color: var(--text-muted);
+}
+
+@media (hover: hover) {
+  .seg-btn:hover { color: var(--text); }
+  .chip:hover { border-color: var(--border-strong); color: var(--text); }
+}
+
+/* ==========================================================================
+   Notice Banner
+   ========================================================================== */
+.feed-notice {
+  padding: 0.65rem 0.95rem;
+  border-radius: var(--radius-sm);
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}

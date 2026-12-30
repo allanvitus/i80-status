@@ -1,0 +1,579 @@
+/* ==========================================================================
+   View Switching & Interactive Leaflet Corridor Map (I-80, US-50, SR-88 + SR-89)
+   ========================================================================== */
+function updateViewMode() {
+  const isMap = state.view === 'map';
+  dom.cameraGrid.classList.toggle('hidden', isMap);
+  dom.mapSection.classList.toggle('hidden', !isMap);
+
+  if (isMap) {
+    destroyAllCardStreams();
+    initMapIfNeeded();
+    setTimeout(() => {
+      state.map?.invalidateSize();
+      renderMapMarkers();
+    }, 60);
+  } else {
+    dom.cameraGrid.classList.toggle('wall-mode', state.view === 'wall');
+    if (state.playbackMode === 'live') {
+      startAllVisibleCardStreams();
+    }
+  }
+}
+
+function initMapIfNeeded() {
+  if (state.map || typeof window.L === 'undefined') return;
+  state.map = window.L.map(dom.corridorMap, {
+    center: [39.27, -120.43],
+    zoom: 10,
+    scrollWheelZoom: true
+  });
+  updateMapTiles();
+  state.mapMarkersLayer = window.L.layerGroup().addTo(state.map);
+}
+
+function updateMapTiles() {
+  if (!state.map || typeof window.L === 'undefined') return;
+  if (state.mapTileLayer) {
+    state.map.removeLayer(state.mapTileLayer);
+  }
+  const isTopo = state.mapStyle === 'topo';
+  const tileUrl = isTopo
+    ? 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'
+    : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const attribution = isTopo
+    ? 'USGS The National Map · Caltrans D3 & D10'
+    : '&copy; OpenStreetMap contributors · Caltrans D3 & D10';
+  state.mapTileLayer = window.L.tileLayer(tileUrl, {
+    attribution,
+    maxZoom: isTopo ? 16 : 18
+  }).addTo(state.map);
+}
+
+function renderMapMarkers() {
+  if (!state.map || !state.mapMarkersLayer) return;
+  state.mapMarkersLayer.clearLayers();
+
+  const cfg = getCorridorConfig();
+  const isEB = state.order === 'eb';
+  const cams = getVisibleCameras();
+  const bounds = [];
+
+  const colorForLeg = (leg) =>
+    leg?.level === 'closed' ? '#ef4444' : leg?.level === 'chains' || leg?.level === 'truck' ? '#f59e0b' : '#10b981';
+
+  const addDestPin = (latlng, label, fillColor = '#38bdf8') => {
+    bounds.push(latlng);
+    window.L.circleMarker(latlng, {
+      radius: 7,
+      color: '#ffffff',
+      fillColor,
+      fillOpacity: 0.95,
+      weight: 2
+    })
+      .bindTooltip(label, { direction: 'top' })
+      .addTo(state.mapMarkersLayer);
+  };
+
+  if (state.corridor === 'i80') {
+    const geoSorted = [...state.cameras].sort((a, b) => a.milepost - b.milepost);
+    const i80Leg = state.routeLegStatus.find((l) => l.route === 'I-80');
+    if (geoSorted.length > 1) {
+      window.L.polyline(geoSorted.map((c) => [c.lat, c.lon]), {
+        color: i80Leg?.level === 'closed' ? '#ef4444' : '#38bdf8',
+        weight: i80Leg?.level === 'closed' ? 4.5 : 3,
+        opacity: 0.65,
+        dashArray: i80Leg?.level === 'closed' ? null : '6 6'
+      }).addTo(state.mapMarkersLayer);
+    }
+
+    const leg267 = state.routeLegStatus.find((l) => l.route === 'SR-267');
+    const leg28 = state.routeLegStatus.find((l) => l.route === 'SR-28');
+    const leg89 = state.routeLegStatus.find((l) => l.route === 'SR-89');
+
+    window.L.polyline(SR267_WAYPOINTS, {
+      color: colorForLeg(leg267),
+      weight: 3.5,
+      opacity: 0.78,
+      dashArray: leg267?.level === 'closed' ? null : '7 5'
+    })
+      .bindTooltip(`${leg267?.displayRoute || 'SR-267'} (${isEB ? 'Truckee → Kings Beach' : 'Kings Beach → Truckee'}): ${leg267?.badge || 'OPEN'}`)
+      .addTo(state.mapMarkersLayer);
+
+    const southLegClosed = leg89?.level === 'closed' || leg28?.level === 'closed';
+    const southLegColor = southLegClosed ? '#ef4444' : colorForLeg(leg28?.level !== 'open' ? leg28 : leg89);
+    window.L.polyline(SR89_SR28_WAYPOINTS, {
+      color: southLegColor,
+      weight: 3,
+      opacity: 0.65,
+      dashArray: southLegClosed ? null : '5 6'
+    })
+      .bindTooltip(isEB
+        ? `SR-89 SB / SR-28 EB (Truckee → Tahoe City → Kings Beach): ${leg89?.badge || 'OPEN'} / ${leg28?.badge || 'OPEN'}`
+        : `SR-28 WB / SR-89 NB (Kings Beach → Tahoe City → Truckee): ${leg28?.badge || 'OPEN'} / ${leg89?.badge || 'OPEN'}`)
+      .addTo(state.mapMarkersLayer);
+
+    addDestPin([39.2377, -120.0265], 'Kings Beach (SR-267 / SR-28 Junction)', leg267?.level === 'closed' && leg28?.level === 'closed' ? '#ef4444' : '#38bdf8');
+  } else if (state.corridor === 'us50') {
+    const leg50Closed = state.routeLegStatus.some((l) => l.route === 'US-50' && l.level === 'closed');
+    const leg89 = state.routeLegStatus.find((l) => l.route === 'SR-89');
+    const leg88 = state.routeLegStatus.find((l) => l.route === 'SR-88');
+
+    US50_WAYPOINTS.forEach((pt) => bounds.push(pt));
+    window.L.polyline(US50_WAYPOINTS, {
+      color: leg50Closed ? '#ef4444' : '#38bdf8',
+      weight: leg50Closed ? 4.5 : 3.5,
+      opacity: 0.72,
+      dashArray: leg50Closed ? null : '6 6'
+    })
+      .bindTooltip(`US-50 (${isEB ? 'Placerville → Heavenly' : 'Heavenly → Placerville'})`)
+      .addTo(state.mapMarkersLayer);
+
+    SR89_LUTHER_WAYPOINTS.forEach((pt) => bounds.push(pt));
+    window.L.polyline(SR89_LUTHER_WAYPOINTS, {
+      color: colorForLeg(leg89),
+      weight: 3.8,
+      opacity: 0.85,
+      dashArray: leg89?.level === 'closed' ? null : '7 5'
+    })
+      .bindTooltip(`${leg89?.displayRoute || 'SR-89 Luther Pass'}: ${leg89?.badge || 'OPEN'}`)
+      .addTo(state.mapMarkersLayer);
+
+    SR88_CARSON_PASS_WAYPOINTS.forEach((pt) => bounds.push(pt));
+    window.L.polyline(SR88_CARSON_PASS_WAYPOINTS, {
+      color: colorForLeg(leg88),
+      weight: 3.5,
+      opacity: 0.8,
+      dashArray: leg88?.level === 'closed' ? null : '6 5'
+    })
+      .bindTooltip(`${leg88?.displayRoute || 'SR-88 Carson Pass'}: ${leg88?.badge || 'OPEN'}`)
+      .addTo(state.mapMarkersLayer);
+
+    addDestPin([38.9486, -119.9572], 'Heavenly / Ski Run Blvd (US-50)', '#38bdf8');
+    addDestPin([38.7765, -119.9365], 'Picketts Junction (SR-88 / SR-89)', colorForLeg(leg89));
+    addDestPin([38.7029, -120.0725], 'Kirkwood (SR-88)', colorForLeg(leg88));
+  } else if (state.corridor === 'sr88') {
+    const leg88Closed = state.routeLegStatus.some((l) => l.route === 'SR-88' && l.level === 'closed');
+    const leg89 = state.routeLegStatus.find((l) => l.route === 'SR-89');
+
+    SR88_WAYPOINTS.forEach((pt) => bounds.push(pt));
+    window.L.polyline(SR88_WAYPOINTS, {
+      color: leg88Closed ? '#ef4444' : '#38bdf8',
+      weight: leg88Closed ? 4.5 : 3.5,
+      opacity: 0.78,
+      dashArray: leg88Closed ? null : '6 6'
+    })
+      .bindTooltip(`SR-88 (${isEB ? 'Jackson → Kirkwood → Carson Pass' : 'Carson Pass → Kirkwood → Jackson'})`)
+      .addTo(state.mapMarkersLayer);
+
+    SR89_LUTHER_WAYPOINTS.forEach((pt) => bounds.push(pt));
+    window.L.polyline(SR89_LUTHER_WAYPOINTS, {
+      color: colorForLeg(leg89),
+      weight: 3.8,
+      opacity: 0.85,
+      dashArray: leg89?.level === 'closed' ? null : '7 5'
+    })
+      .bindTooltip(`${leg89?.displayRoute || 'SR-89 Luther Pass'}: ${leg89?.badge || 'OPEN'}`)
+      .addTo(state.mapMarkersLayer);
+
+    // Meyers -> Heavenly US-50 link
+    const meyersToHeavenly = [[38.8509, -120.0230], [38.9133, -120.0046], [38.9486, -119.9572]];
+    meyersToHeavenly.forEach((pt) => bounds.push(pt));
+    window.L.polyline(meyersToHeavenly, { color: '#38bdf8', weight: 2.6, opacity: 0.55, dashArray: '4 6' })
+      .bindTooltip('US-50 (Meyers ↔ Heavenly / Ski Run)')
+      .addTo(state.mapMarkersLayer);
+
+    addDestPin([38.3488, -120.7741], 'Jackson (SR-88 / SR-49)', '#10b981');
+    addDestPin([38.7029, -120.0725], 'Kirkwood (SR-88 · 7,800 ft)', leg88Closed ? '#ef4444' : '#38bdf8');
+    addDestPin([38.7765, -119.9365], 'Picketts Junction (SR-88 / SR-89)', colorForLeg(leg89));
+    addDestPin([38.9486, -119.9572], 'Heavenly / Ski Run Blvd (US-50)', '#38bdf8');
+  }
+
+  // Plot Chain Control & RC Closure checkpoints for active corridor + travel direction
+  const ccBucket = state.chainControlsByCorridor[state.corridor] || { main: [], conn: [] };
+  [...ccBucket.main, ...ccBucket.conn]
+    .filter((cc) => matchesTravelDirection(cc.route, cc.direction) && (cc.passengerCode !== 'R-0' || (state.showTruckInfo && cc.truckCodes.length > 0)) && !Number.isNaN(cc.lat) && !Number.isNaN(cc.lon))
+    .forEach((cc) => {
+      window.L.circleMarker([cc.lat, cc.lon], {
+        radius: cc.isClosed ? 8 : 5.5,
+        color: cc.isClosed ? '#ffffff' : '#f59e0b',
+        fillColor: cc.isClosed ? '#ef4444' : '#f59e0b',
+        fillOpacity: 0.9,
+        weight: 2
+      })
+        .bindTooltip(`${cc.route} ${cc.isClosed ? 'ROAD CLOSED' : cc.passengerCode}: ${cc.name} ${cc.direction}`, { direction: 'top' })
+        .addTo(state.mapMarkersLayer);
+    });
+
+  // Plot Active Mainline LCS Closures for active corridor + direction
+  (state.lcsByCorridor[state.corridor] || [])
+    .filter((lcs) => matchesTravelDirection(lcs.route, lcs.direction) && !lcs.isShoulderOnly && !lcs.isFacilityOnly && !Number.isNaN(lcs.lat) && !Number.isNaN(lcs.lon))
+    .forEach((lcs) => {
+      window.L.circleMarker([lcs.lat, lcs.lon], {
+        radius: 9,
+        color: '#ffffff',
+        fillColor: '#ef4444',
+        fillOpacity: 0.95,
+        weight: 2.5
+      })
+        .bindTooltip(`${lcs.route} ${lcs.typeOfClosure}: ${lcs.beginName} (${lcs.typeOfWork})`, { direction: 'top' })
+        .addTo(state.mapMarkersLayer);
+    });
+
+  // Plot visible camera markers
+  cams.forEach((cam) => {
+    if (Number.isNaN(cam.lat) || Number.isNaN(cam.lon)) return;
+    bounds.push([cam.lat, cam.lon]);
+
+    const closure = getClosureForCamera(cam);
+    const color = closure ? '#ef4444' : cam.elevation >= 6500 ? '#e0f2fe' : cam.elevation >= 5500 ? '#38bdf8' : '#10b981';
+    const border = closure ? '#ffffff' : cam.elevation >= 6500 ? '#0284c7' : '#0b1117';
+
+    const marker = window.L.circleMarker([cam.lat, cam.lon], {
+      radius: cam.elevation >= 6500 || closure ? 9 : 7.5,
+      fillColor: color,
+      color: border,
+      weight: 2.2,
+      fillOpacity: 0.95
+    }).addTo(state.mapMarkersLayer);
+
+    const chainCode = getChainStatusForCamera(cam);
+    const popupHtml = `
+      <div class="map-popup">
+        <img src="${escapeHtml(buildImgUrl(cam.currentImageURL))}" alt="${escapeHtml(cam.name)}" />
+        <h4>${escapeHtml(cam.shortName)}</h4>
+        <div class="mono">${cam.elevation.toLocaleString()} ft · ${escapeHtml(cam.route || cfg.primaryRoute)} MP ${cam.milepost.toFixed(1)} · ${cam.direction || cfg.primaryRoute}${closure ? ' · CLOSED' : chainCode ? ` · ${chainCode}` : ''}</div>
+        <button type="button" class="map-popup-btn" data-map-inspect="${cam.id}">Inspect · Live Video &amp; 3-Hr Time-Lapse</button>
+      </div>
+    `;
+    marker.bindPopup(popupHtml, { maxWidth: 270 });
+    marker.on('popupopen', (e) => {
+      const btn = e.popup.getElement()?.querySelector('[data-map-inspect]');
+      if (btn) btn.addEventListener('click', () => openModal(cam.id, 'video'));
+    });
+  });
+
+  if (bounds.length > 1) {
+    state.map.fitBounds(bounds, { padding: [34, 34], maxZoom: 12 });
+  }
+}
+
+/* ==========================================================================
+   Camera Inspector Modal (Live HLS Video / Snapshot / 3-Hr Time-Lapse)
+   ========================================================================== */
+function openModal(camId, initialMode = 'video') {
+  const cam = state.cameras.find((c) => c.id === camId);
+  if (!cam) return;
+
+  state.modalCameraId = cam.id;
+  dom.modal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+
+  populateModalDetails(cam);
+  setModalMode(initialMode);
+}
+
+function closeModal() {
+  stopModalMedia();
+  state.modalCameraId = null;
+  dom.modal.classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+function stepModalCamera(delta) {
+  const list = getVisibleCameras();
+  if (list.length === 0) return;
+  const idx = list.findIndex((c) => c.id === state.modalCameraId);
+  const nextIdx = (idx + delta + list.length) % list.length;
+  const nextCam = list[nextIdx];
+  const currentMode = state.modalMode;
+  state.modalCameraId = nextCam.id;
+  populateModalDetails(nextCam);
+  setModalMode(currentMode);
+}
+
+function populateModalDetails(cam) {
+  const cfg = getCorridorConfig();
+  const routeLabel = cam.route || cfg.primaryRoute;
+  dom.modalTitle.textContent = cam.name;
+  const dirLabel = cam.isConnector
+    ? 'SR-89 Jct'
+    : cam.direction === 'East' ? 'Eastbound' : cam.direction === 'West' ? 'Westbound' : routeLabel;
+  dom.modalDirectionBadge.textContent = dirLabel;
+  dom.modalDirectionBadge.className = `dir-badge ${cam.direction === 'East' ? 'dir-eb' : cam.direction === 'West' ? 'dir-wb' : 'dir-both'}`;
+
+  const closure = getClosureForCamera(cam);
+  const chainCode = getChainStatusForCamera(cam);
+  if (closure) {
+    dom.modalChainBadge.textContent = 'ROAD CLOSURE';
+    dom.modalChainBadge.style.background = 'rgba(239, 68, 68, 0.25)';
+    dom.modalChainBadge.style.color = '#fca5a5';
+    dom.modalChainBadge.classList.remove('hidden');
+  } else if (chainCode) {
+    dom.modalChainBadge.textContent = `${chainCode} CHAINS`;
+    dom.modalChainBadge.style.background = '';
+    dom.modalChainBadge.style.color = '';
+    dom.modalChainBadge.classList.remove('hidden');
+  } else {
+    dom.modalChainBadge.classList.add('hidden');
+  }
+
+  dom.modalSubtitle.textContent = `${routeLabel} MP ${cam.milepost.toFixed(2)} · Elevation ${cam.elevation.toLocaleString()} ft · ${cam.county} County (${cam.place})`;
+  updateModalFavButton();
+
+  const videoTab = document.querySelector('[data-modal-mode="video"]');
+  const tlTab = document.querySelector('[data-modal-mode="timelapse"]');
+  videoTab.disabled = !cam.streamingVideoURL;
+  videoTab.style.opacity = cam.streamingVideoURL ? '1' : '0.45';
+  tlTab.disabled = cam.referenceImages.length === 0;
+  tlTab.style.opacity = cam.referenceImages.length > 0 ? '1' : '0.45';
+
+  dom.modalMetaGrid.innerHTML = `
+    <div class="meta-cell">
+      <span class="meta-cell-label">Elevation</span>
+      <span class="meta-cell-val mono">${cam.elevation.toLocaleString()} ft</span>
+    </div>
+    <div class="meta-cell">
+      <span class="meta-cell-label">${escapeHtml(routeLabel)} Milepost</span>
+      <span class="meta-cell-val mono">MP ${cam.milepost.toFixed(2)}</span>
+    </div>
+    <div class="meta-cell">
+      <span class="meta-cell-label">County / Area</span>
+      <span class="meta-cell-val">${escapeHtml(cam.county)} · ${escapeHtml(cam.place)}</span>
+    </div>
+    <div class="meta-cell">
+      <span class="meta-cell-label">Coordinates</span>
+      <span class="meta-cell-val mono">${cam.lat.toFixed(4)}, ${cam.lon.toFixed(4)}</span>
+    </div>
+    <div class="meta-cell">
+      <span class="meta-cell-label">Status</span>
+      <span class="meta-cell-val">${cam.inService ? 'Online (Live HLS)' : 'Offline'}</span>
+    </div>
+  `;
+
+  dom.modalMapsLink.href = `https://www.google.com/maps?q=${cam.lat},${cam.lon}`;
+  dom.modalRawImgLink.href = cam.currentImageURL;
+}
+
+function updateModalFavButton() {
+  const isFav = state.favorites.has(state.modalCameraId);
+  dom.modalFavBtn.style.color = isFav ? '#fbbf24' : '';
+  dom.modalFavBtn.title = isFav ? 'Remove from saved cameras' : 'Save camera to favorites';
+}
+
+function stopModalMedia() {
+  if (state.modalHls) {
+    state.modalHls.destroy();
+    state.modalHls = null;
+  }
+  dom.modalVideoEl.pause();
+  dom.modalVideoEl.removeAttribute('src');
+  dom.modalVideoEl.load();
+  stopTimelapseTimer();
+  state.tlPlaying = false;
+  dom.tlPlayBtn.textContent = '▶ Play';
+}
+
+function setModalMode(mode) {
+  const cam = state.cameras.find((c) => c.id === state.modalCameraId);
+  if (!cam) return;
+
+  if (mode === 'video' && !cam.streamingVideoURL) mode = 'snapshot';
+  if (mode === 'timelapse' && cam.referenceImages.length === 0) mode = 'snapshot';
+
+  stopModalMedia();
+  state.modalMode = mode;
+
+  document.querySelectorAll('[data-modal-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.modalMode === mode);
+  });
+
+  dom.modalStageOverlay.classList.add('hidden');
+  dom.timelapseControls.classList.toggle('hidden', mode !== 'timelapse');
+
+  if (mode === 'snapshot') {
+    dom.modalVideoEl.classList.add('hidden');
+    dom.modalSnapshotImg.classList.remove('hidden');
+    refreshModalSnapshot();
+    dom.modalModeStatus.textContent = `Live snapshot · refreshes every ${state.refreshSeconds || 60}s`;
+  } else if (mode === 'video') {
+    dom.modalSnapshotImg.classList.add('hidden');
+    dom.modalVideoEl.classList.remove('hidden');
+    dom.modalStageOverlay.textContent = 'Connecting to Caltrans live HLS video stream…';
+    dom.modalStageOverlay.classList.remove('hidden');
+    dom.modalModeStatus.textContent = 'Streaming live HLS video from Caltrans';
+
+    attachHlsStream(dom.modalVideoEl, cam.streamingVideoURL, {
+      compactBuffer: false,
+      onReady: (hls) => {
+        state.modalHls = hls;
+        dom.modalStageOverlay.classList.add('hidden');
+      },
+      onError: (msg) => {
+        dom.modalStageOverlay.textContent = msg;
+        dom.modalStageOverlay.classList.remove('hidden');
+      }
+    });
+  } else if (mode === 'timelapse') {
+    dom.modalVideoEl.classList.add('hidden');
+    dom.modalSnapshotImg.classList.remove('hidden');
+    const frames = getTimelapseFrames(cam);
+    dom.tlSlider.max = String(frames.length - 1);
+    state.tlIndex = 0;
+    dom.tlSlider.value = '0';
+    frames.forEach((f) => {
+      const preload = new Image();
+      preload.src = buildImgUrl(f.url);
+    });
+    renderTimelapseFrame();
+    dom.modalModeStatus.textContent = `${frames.length} frames · past 3 hours (15-min intervals)`;
+    toggleTimelapsePlay();
+  }
+}
+
+function refreshModalSnapshot() {
+  const cam = state.cameras.find((c) => c.id === state.modalCameraId);
+  if (!cam) return;
+  dom.modalSnapshotImg.src = buildImgUrl(cam.currentImageURL);
+}
+
+function getTimelapseFrames(cam) {
+  return [...cam.referenceImages, { url: cam.currentImageURL, minutesAgo: 0 }];
+}
+
+function renderTimelapseFrame() {
+  const cam = state.cameras.find((c) => c.id === state.modalCameraId);
+  if (!cam) return;
+  const frames = getTimelapseFrames(cam);
+  const frame = frames[state.tlIndex] || frames[frames.length - 1];
+  dom.modalSnapshotImg.src = buildImgUrl(frame.url);
+  dom.tlSlider.value = String(state.tlIndex);
+
+  if (frame.minutesAgo === 0) {
+    dom.tlLabel.textContent = 'Now (Live)';
+  } else if (frame.minutesAgo >= 60) {
+    const hrs = Math.floor(frame.minutesAgo / 60);
+    const mins = frame.minutesAgo % 60;
+    dom.tlLabel.textContent = mins > 0 ? `-${hrs}h ${mins}m` : `-${hrs}h ago`;
+  } else {
+    dom.tlLabel.textContent = `-${frame.minutesAgo}m ago`;
+  }
+}
+
+function toggleTimelapsePlay() {
+  if (state.tlPlaying) {
+    stopTimelapseTimer();
+    state.tlPlaying = false;
+    dom.tlPlayBtn.textContent = '▶ Play';
+  } else {
+    state.tlPlaying = true;
+    dom.tlPlayBtn.textContent = '❚❚ Pause';
+    startTimelapseTimer();
+  }
+}
+
+function startTimelapseTimer() {
+  stopTimelapseTimer();
+  const intervalMs = Math.round(650 / state.tlSpeed);
+  state.tlTimer = setInterval(() => {
+    const cam = state.cameras.find((c) => c.id === state.modalCameraId);
+    if (!cam) return;
+    const frames = getTimelapseFrames(cam);
+    state.tlIndex = (state.tlIndex + 1) % frames.length;
+    renderTimelapseFrame();
+  }, intervalMs);
+}
+
+function stopTimelapseTimer() {
+  if (state.tlTimer) {
+    clearInterval(state.tlTimer);
+    state.tlTimer = null;
+  }
+}
+
+/* ==========================================================================
+   Auto-Refresh & CMS Phase Rotation Timers
+   ========================================================================== */
+function startTimers() {
+  setInterval(() => {
+    if (state.refreshSeconds <= 0) return;
+    state.countdown -= 1;
+    if (state.countdown <= 0) {
+      state.countdown = state.refreshSeconds;
+      refreshSnapshotsOnly();
+    }
+    updateCountdownUI();
+  }, 1000);
+
+  setInterval(() => {
+    fetchAllFeeds(true);
+  }, 60000);
+
+  setInterval(() => {
+    if (state.cmsSigns.some((s) => s.pages.length > 1)) {
+      state.cmsPhaseIndex += 1;
+      state.cmsSigns.forEach((sign) => {
+        if (sign.pages.length < 2) return;
+        const el = document.querySelector(`.cms-sign[data-cms-id="${sign.id}"] .cms-led-display`);
+        if (!el) return;
+        const rawPage = sign.pages[state.cmsPhaseIndex % sign.pages.length];
+        const page = state.showTruckInfo
+          ? rawPage
+          : rawPage.filter((line) => !/trucks?\s*(maximum|max|screen|turn)/i.test(line));
+        const displayLines = page.length > 0 ? page : rawPage;
+        el.innerHTML = displayLines.map((line) => `<div>${escapeHtml(line)}</div>`).join('');
+      });
+    }
+  }, 3500);
+}
+
+function updateCountdownUI() {
+  dom.refreshCountdown.textContent = state.refreshSeconds > 0 ? `${state.countdown}s` : 'Off';
+}
+
+function triggerManualRefresh() {
+  state.countdown = state.refreshSeconds;
+  updateCountdownUI();
+  fetchAllFeeds(true);
+  refreshSnapshotsOnly();
+}
+
+function refreshSnapshotsOnly() {
+  state.cacheBust = Date.now();
+  const timeShort = new Date(state.cacheBust).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+  document.querySelectorAll('.cam-card').forEach((card) => {
+    const camId = card.getAttribute('data-cam-id');
+    if (state.activeCardStreams.has(camId)) return;
+    const cam = state.cameras.find((c) => c.id === camId);
+    if (!cam) return;
+    const img = card.querySelector('.cam-img');
+    const updatedTag = card.querySelector(`[data-status-tag="${camId}"]`);
+    const nextUrl = buildImgUrl(cam.currentImageURL);
+
+    const preloader = new Image();
+    preloader.onload = () => {
+      img.src = nextUrl;
+      if (updatedTag && cam.inService) updatedTag.textContent = `Updated ${timeShort}`;
+    };
+    preloader.src = nextUrl;
+  });
+
+  if (state.modalCameraId && state.modalMode === 'snapshot') {
+    refreshModalSnapshot();
+  }
+}
+
+/* ==========================================================================
+   Utilities
+   ========================================================================== */
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+document.addEventListener('DOMContentLoaded', init);

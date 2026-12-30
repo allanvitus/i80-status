@@ -1,0 +1,630 @@
+/* ==========================================================================
+   Directional Filtering, Closures, 4-Leg Monitor & Conditions Drawer
+   Supports I-80 (Colfax <-> Kings Beach), US-50 (Placerville <-> Heavenly + SR-89),
+   and SR-88 (Jackson <-> Kirkwood + SR-89)
+   ========================================================================== */
+function normalizeDirCode(rawDir) {
+  const d = String(rawDir || '').trim().toLowerCase();
+  if (!d || d === 'both' || d === 'all' || d === 'none' || d === 'n/a' || d.includes('/')) return 'both';
+  if (d.startsWith('e')) return 'e';
+  if (d.startsWith('w')) return 'w';
+  if (d.startsWith('n')) return 'n';
+  if (d.startsWith('s')) return 's';
+  return 'both';
+}
+
+function matchesTravelDirection(route, rawDir, order = state.order, corridorId = state.corridor) {
+  const code = normalizeDirCode(rawDir);
+  if (code === 'both') return true;
+  const r = String(route || '').toUpperCase();
+
+  if (corridorId === 'i80') {
+    if (order === 'eb') {
+      if (r === 'I-80') return code === 'e';
+      if (r === 'SR-267') return code === 's' || code === 'e';
+      if (r === 'SR-89') return code === 's';
+      if (r === 'SR-28') return code === 'e' || code === 'n';
+    } else {
+      if (r === 'I-80') return code === 'w';
+      if (r === 'SR-267') return code === 'n' || code === 'w';
+      if (r === 'SR-89') return code === 'n';
+      if (r === 'SR-28') return code === 'w' || code === 's';
+    }
+  } else if (corridorId === 'us50') {
+    if (order === 'eb') {
+      // Placerville -> Heavenly (US-50 EB), then SR-89 SB (Luther Pass) -> SR-88 WB (Carson Pass -> Kirkwood)
+      if (r === 'US-50') return code === 'e';
+      if (r === 'SR-89') return code === 's';
+      if (r === 'SR-88') return code === 'w';
+    } else {
+      // Kirkwood -> SR-88 EB (Carson Pass) -> SR-89 NB (Luther Pass) -> Heavenly -> Placerville (US-50 WB)
+      if (r === 'US-50') return code === 'w';
+      if (r === 'SR-89') return code === 'n';
+      if (r === 'SR-88') return code === 'e';
+    }
+  } else if (corridorId === 'sr88') {
+    if (order === 'eb') {
+      // Jackson -> Kirkwood -> Carson Pass (SR-88 EB) -> Picketts Jct -> SR-89 NB (Luther Pass) -> Heavenly
+      if (r === 'SR-88') return code === 'e';
+      if (r === 'SR-89') return code === 'n';
+    } else {
+      // Heavenly -> SR-89 SB (Luther Pass) -> Picketts Jct -> Carson Pass -> Kirkwood -> Jackson (SR-88 WB)
+      if (r === 'SR-88') return code === 'w';
+      if (r === 'SR-89') return code === 's';
+    }
+  }
+  return true;
+}
+
+function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.order) {
+  const isEB = order === 'eb';
+  const ccBucket = state.chainControlsByCorridor[corridorId] || { main: [], conn: [] };
+  const lcsList = state.lcsByCorridor[corridorId] || [];
+  const closures = [];
+
+  // 1. Add RC / ROAD CLOSED checkpoints from Caltrans CC for active direction
+  [...ccBucket.main, ...ccBucket.conn]
+    .filter((cc) => cc.isClosed && matchesTravelDirection(cc.route, cc.direction, order, corridorId))
+    .forEach((cc) => {
+      closures.push({
+        source: corridorId === 'i80' ? 'Caltrans D3 CC' : 'Caltrans CC',
+        route: cc.route,
+        severity: 'full',
+        direction: cc.direction,
+        milepost: cc.milepost,
+        beginMP: cc.milepost,
+        endMP: cc.milepost,
+        lat: cc.lat,
+        lon: cc.lon,
+        title: `${cc.route} CLOSED at ${cc.name}`,
+        detail: `${cc.name} (${cc.direction || cc.route}) — ${cc.passengerDesc || 'Closed to traffic.'}`
+      });
+    });
+
+  // 2. Add active LCS full/lane/facility closures for active direction
+  lcsList
+    .filter((lcs) => !lcs.isShoulderOnly && matchesTravelDirection(lcs.route, lcs.direction, order, corridorId))
+    .forEach((lcs) => {
+      const span = lcs.endName && lcs.endName !== lcs.beginName ? `${lcs.beginName} → ${lcs.endName}` : lcs.beginName;
+      const severity = lcs.isFacilityOnly ? 'facility' : lcs.isFullRoad ? 'full' : 'lane';
+      const title = lcs.isFacilityOnly
+        ? `${lcs.route} ${lcs.facility || 'Facility'} Closed · ${lcs.endName || lcs.beginName}`
+        : lcs.isFullRoad
+          ? `${lcs.route} FULL CLOSURE · ${span}`
+          : `${lcs.route} ${lcs.typeOfClosure} · ${span}`;
+      closures.push({
+        source: 'Caltrans LCS',
+        route: lcs.route,
+        severity,
+        direction: lcs.direction,
+        milepost: lcs.beginMP,
+        beginMP: lcs.beginMP,
+        endMP: lcs.endMP,
+        lat: lcs.lat,
+        lon: lcs.lon,
+        title,
+        detail: `${lcs.typeOfWork || 'Closure'}${lcs.isFacilityOnly ? '' : ` · Lanes closed: ${lcs.lanesClosed || 'Active'}${lcs.totalLanes ? '/' + lcs.totalLanes : ''}`} (${lcs.endTimeLabel})`
+      });
+    });
+
+  // 3. Add CHIN bulletins for active direction (filter truck-only unless Truck Info is ON)
+  parseChinClosures(roadsData, corridorId)
+    .filter((item) => matchesTravelDirection(item.route, item.direction, order, corridorId))
+    .filter((item) => state.showTruckInfo || item.severity !== 'truck')
+    .forEach((item) => closures.push(item));
+
+  const rank = { full: 4, lane: 3, truck: 2, facility: 1 };
+  const routeOrders = {
+    i80: isEB ? { 'I-80': 1, 'SR-267': 2, 'SR-89': 3, 'SR-28': 4 } : { 'SR-267': 1, 'SR-28': 2, 'SR-89': 3, 'I-80': 4 },
+    us50: isEB ? { 'US-50': 1, 'SR-89': 2, 'SR-88': 3 } : { 'SR-88': 1, 'SR-89': 2, 'US-50': 3 },
+    sr88: isEB ? { 'SR-88': 1, 'SR-89': 2 } : { 'SR-89': 1, 'SR-88': 2 }
+  };
+  const rOrder = routeOrders[corridorId] || routeOrders.i80;
+  closures.sort((a, b) =>
+    (rank[b.severity] || 0) - (rank[a.severity] || 0) ||
+    (rOrder[a.route] || 9) - (rOrder[b.route] || 9)
+  );
+
+  // Helper to filter CCs by direction + optional milepost window
+  const dirCC = (list, routeFilter, mpMin = -Infinity, mpMax = Infinity) =>
+    list.filter(
+      (c) =>
+        (!routeFilter || c.route === routeFilter) &&
+        matchesTravelDirection(c.route, c.direction, order, corridorId) &&
+        c.milepost >= mpMin &&
+        c.milepost <= mpMax
+    );
+
+  // Helper to match closures to a specific leg (route + optional MP/keyword window)
+  const closuresForLeg = (leg) =>
+    closures.filter((c) => {
+      if (c.route !== leg.route) return false;
+      if (leg.mpMin === undefined && leg.mpMax === undefined) return true;
+      const mp = c.beginMP || c.milepost || 0;
+      if (mp > 0) return mp >= leg.mpMin && mp <= leg.mpMax;
+      if (leg.matchRe) return leg.matchRe.test(`${c.title} ${c.detail}`);
+      return true;
+    });
+
+  let rawLegs = [];
+  if (corridorId === 'i80') {
+    rawLegs = isEB
+      ? [
+          { route: 'I-80', displayRoute: 'I-80 EB', span: 'Colfax → Donner Summit → Truckee', clearDetail: 'Eastbound clear · No closures or chain controls', ccs: dirCC(ccBucket.main, 'I-80') },
+          { route: 'SR-267', displayRoute: 'SR-267 SB', span: 'Truckee → Brockway Summit → Kings Beach (Direct)', clearDetail: 'Southbound clear via Brockway Summit (7,179 ft)', ccs: dirCC(ccBucket.conn, 'SR-267') },
+          { route: 'SR-89', displayRoute: 'SR-89 SB', span: 'Truckee → Olympic Valley → Tahoe City (Lake Alt)', clearDetail: 'Southbound clear toward Tahoe City & SR-28', ccs: dirCC(ccBucket.conn, 'SR-89') },
+          { route: 'SR-28', displayRoute: 'SR-28 EB', span: 'Tahoe City → Dollar Hill → Kings Beach (Lake Alt)', clearDetail: 'Eastbound clear along North Shore to Kings Beach', ccs: dirCC(ccBucket.conn, 'SR-28') }
+        ]
+      : [
+          { route: 'SR-267', displayRoute: 'SR-267 NB', span: 'Kings Beach → Brockway Summit → Truckee (Direct)', clearDetail: 'Northbound clear via Brockway Summit (7,179 ft)', ccs: dirCC(ccBucket.conn, 'SR-267') },
+          { route: 'SR-28', displayRoute: 'SR-28 WB', span: 'Kings Beach → Dollar Hill → Tahoe City (Lake Alt)', clearDetail: 'Westbound clear along North Shore to Tahoe City', ccs: dirCC(ccBucket.conn, 'SR-28') },
+          { route: 'SR-89', displayRoute: 'SR-89 NB', span: 'Tahoe City → Olympic Valley → Truckee (Lake Alt)', clearDetail: 'Northbound clear toward I-80 in Truckee', ccs: dirCC(ccBucket.conn, 'SR-89') },
+          { route: 'I-80', displayRoute: 'I-80 WB', span: 'Truckee → Donner Summit → Colfax', clearDetail: 'Westbound clear · No closures or chain controls', ccs: dirCC(ccBucket.main, 'I-80') }
+        ];
+  } else if (corridorId === 'us50') {
+    rawLegs = isEB
+      ? [
+          { route: 'US-50', displayRoute: 'US-50 EB (West)', span: 'Placerville → Pollock Pines → Kyburz → Echo Summit', clearDetail: 'Eastbound clear climbing to Echo Summit (7,377 ft)', mpMin: 44, mpMax: 96, matchRe: /placerville|camino|pollock|sly park|riverton|kyburz|fred|wright|strawberry|twin bridges|sierra|echo/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 96) },
+          { route: 'US-50', displayRoute: 'US-50 EB (Tahoe)', span: 'Echo Summit → Meyers (SR-89) → Ski Run / Heavenly', clearDetail: 'Eastbound clear into South Lake Tahoe & Heavenly', mpMin: 95, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 95, 110) },
+          { route: 'SR-89', displayRoute: 'SR-89 SB (Luther)', span: 'Meyers (US-50) → Luther Pass (7,740\') → Picketts Jct', clearDetail: 'Southbound clear over Luther Pass to SR-88', ccs: dirCC(ccBucket.conn, 'SR-89') },
+          { route: 'SR-88', displayRoute: 'SR-88 WB (To 88)', span: 'Picketts Jct → Carson Pass (8,573\') → Kirkwood', clearDetail: 'Westbound connector open over Carson Pass to Kirkwood', ccs: dirCC(ccBucket.conn, 'SR-88') }
+        ]
+      : [
+          { route: 'SR-88', displayRoute: 'SR-88 EB (From 88)', span: 'Kirkwood → Carson Pass (8,573\') → Picketts Jct', clearDetail: 'Eastbound connector open from Kirkwood to SR-89', ccs: dirCC(ccBucket.conn, 'SR-88') },
+          { route: 'SR-89', displayRoute: 'SR-89 NB (Luther)', span: 'Picketts Jct (SR-88) → Luther Pass → Meyers (US-50)', clearDetail: 'Northbound clear over Luther Pass to US-50 / Heavenly', ccs: dirCC(ccBucket.conn, 'SR-89') },
+          { route: 'US-50', displayRoute: 'US-50 WB (Tahoe)', span: 'Heavenly / Ski Run → Meyers → Echo Summit', clearDetail: 'Westbound clear leaving South Lake Tahoe', mpMin: 95, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 95, 110) },
+          { route: 'US-50', displayRoute: 'US-50 WB (West)', span: 'Echo Summit → Twin Bridges → Kyburz → Placerville', clearDetail: 'Westbound clear descending to Placerville', mpMin: 44, mpMax: 96, matchRe: /placerville|camino|pollock|sly park|riverton|kyburz|fred|wright|strawberry|twin bridges|sierra|echo/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 96) }
+        ];
+  } else if (corridorId === 'sr88') {
+    rawLegs = isEB
+      ? [
+          { route: 'SR-88', displayRoute: 'SR-88 EB (Lower)', span: 'Jackson → Pine Grove → Dew Drop → Peddler Hill', clearDetail: 'Eastbound clear climbing to Peddler Hill (7,200 ft)', mpMin: 40, mpMax: 85, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook|ham|lumber|peddler|iron/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 85) },
+          { route: 'SR-88', displayRoute: 'SR-88 EB (Spur)', span: 'Silver Lake → Carson Spur → Kirkwood (7,800\')', clearDetail: 'Eastbound clear across Carson Spur to Kirkwood', mpMin: 85.1, mpMax: 96.5, matchRe: /silver lake|martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 85.1, 96.5) },
+          { route: 'SR-88', displayRoute: 'SR-88 EB (Pass)', span: 'Kirkwood → Carson Pass (8,573\') → Picketts Jct', clearDetail: 'Eastbound clear over Carson Pass to SR-89', mpMin: 96.6, mpMax: 116, matchRe: /carson\s*pass|caples|red lake|pickett|hope/i, ccs: dirCC(ccBucket.main, 'SR-88', 96.6, 116) },
+          { route: 'SR-89', displayRoute: 'SR-89 NB (To 50)', span: 'Picketts Jct → Luther Pass (7,740\') → Meyers / Heavenly', clearDetail: 'Northbound clear over Luther Pass to US-50 / Heavenly', ccs: dirCC(ccBucket.conn, 'SR-89') }
+        ]
+      : [
+          { route: 'SR-89', displayRoute: 'SR-89 SB (From 50)', span: 'Heavenly / Meyers → Luther Pass (7,740\') → Picketts Jct', clearDetail: 'Southbound clear over Luther Pass to SR-88', ccs: dirCC(ccBucket.conn, 'SR-89') },
+          { route: 'SR-88', displayRoute: 'SR-88 WB (Pass)', span: 'Picketts Jct → Carson Pass (8,573\') → Kirkwood', clearDetail: 'Westbound clear over Carson Pass to Kirkwood', mpMin: 96.6, mpMax: 116, matchRe: /carson\s*pass|caples|red lake|pickett|hope/i, ccs: dirCC(ccBucket.main, 'SR-88', 96.6, 116) },
+          { route: 'SR-88', displayRoute: 'SR-88 WB (Spur)', span: 'Kirkwood → Carson Spur → Silver Lake', clearDetail: 'Westbound clear across Carson Spur', mpMin: 85.1, mpMax: 96.5, matchRe: /silver lake|martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 85.1, 96.5) },
+          { route: 'SR-88', displayRoute: 'SR-88 WB (Lower)', span: 'Peddler Hill → Dew Drop → Pine Grove → Jackson', clearDetail: 'Westbound clear descending to Jackson', mpMin: 40, mpMax: 85, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook|ham|lumber|peddler|iron/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 85) }
+        ];
+  }
+
+  const routeLegStatus = rawLegs.map((leg) => {
+    const legClosures = closuresForLeg(leg);
+    const fullClosure = legClosures.find((c) => c.severity === 'full');
+    const laneClosure = legClosures.find((c) => c.severity === 'lane');
+    const truckClosure = legClosures.find((c) => c.severity === 'truck');
+
+    const activeCC = leg.ccs.filter((c) => c.passengerCode !== 'R-0' && c.passengerCode !== 'RC');
+    const highestCC = activeCC.length > 0
+      ? activeCC.map((c) => c.passengerCode).sort().reverse()[0]
+      : null;
+
+    if (fullClosure) {
+      return { ...leg, level: 'closed', badge: 'ROAD CLOSED', badgeClass: 'badge-closed', detail: fullClosure.detail };
+    }
+    if (laneClosure) {
+      return { ...leg, level: 'closed', badge: 'LANE CLOSED', badgeClass: 'badge-closed', detail: laneClosure.detail };
+    }
+    if (truckClosure && highestCC) {
+      return { ...leg, level: 'truck', badge: `${highestCC} · TRUCK CLOSURE`, badgeClass: 'badge-truck', detail: `Passenger open (${highestCC}) · ${truckClosure.title}` };
+    }
+    if (truckClosure) {
+      return { ...leg, level: 'truck', badge: 'TRUCK CLOSURE', badgeClass: 'badge-truck', detail: truckClosure.detail };
+    }
+    if (highestCC) {
+      const places = Array.from(new Set(activeCC.map((c) => c.name.split(' - ')[0].split(' (')[0]))).slice(0, 2);
+      return { ...leg, level: 'chains', badge: `${highestCC} CHAINS`, badgeClass: 'badge-chains', detail: `Open · Chains required (${places.join(', ')})` };
+    }
+    return { ...leg, level: 'open', badge: 'OPEN', badgeClass: 'badge-open', detail: leg.clearDetail || 'No closures or chain controls reported' };
+  });
+
+  return { closures, routeLegStatus };
+}
+
+function computeClosuresAndRouteLegs(roadsData) {
+  // Compute active corridor
+  const activeRes = buildClosuresAndLegsForCorridor(roadsData, state.corridor, state.order);
+  state.roadClosures = activeRes.closures;
+  state.routeLegStatus = activeRes.routeLegStatus;
+
+  // Also update the live status badge on each of the 3 top corridor switcher tabs
+  // (Reflect each corridor's own primary highway + SR-89/Kings Beach legs so US-50 doesn't show CLOSED solely from SR-88 Carson Pass)
+  ['i80', 'us50', 'sr88'].forEach((corId) => {
+    const el = document.getElementById(`corridorStatus_${corId}`);
+    if (!el) return;
+    const res = corId === state.corridor
+      ? activeRes
+      : buildClosuresAndLegsForCorridor(roadsData, corId, state.order);
+    const coreLegs = corId === 'us50'
+      ? res.routeLegStatus.filter((l) => l.route === 'US-50' || l.route === 'SR-89')
+      : res.routeLegStatus;
+    const hasClosed = coreLegs.some((l) => l.level === 'closed');
+    const chainLeg = coreLegs.find((l) => l.level === 'chains' || l.level === 'truck');
+    el.className = 'corridor-tab-status';
+    if (hasClosed) {
+      el.classList.add('st-closed');
+      el.textContent = 'CLOSED';
+    } else if (chainLeg) {
+      el.classList.add('st-chains');
+      const codeMatch = chainLeg.badge.match(/R-[123]/);
+      el.textContent = codeMatch ? codeMatch[0] : 'CHAINS';
+    } else {
+      el.classList.add('st-open');
+      el.textContent = 'OPEN';
+    }
+  });
+}
+
+/* ==========================================================================
+   Header, Closure Banner, Route Strip & Conditions Drawer Rendering
+   ========================================================================== */
+function updateHeaderStats() {
+  const total = state.cameras.length;
+  const active = state.cameras.filter((c) => c.inService).length;
+  dom.liveCameraCount.textContent = `${active}/${total} Caltrans Cam${total === 1 ? '' : 's'} Online`;
+
+  const eastCount = state.cameras.filter((c) => c.direction.toLowerCase() === 'east').length;
+  const westCount = state.cameras.filter((c) => c.direction.toLowerCase() === 'west').length;
+  const summitCount = state.cameras.filter((c) => c.elevation >= 6000).length;
+  if (dom.countEast) dom.countEast.textContent = eastCount;
+  if (dom.countWest) dom.countWest.textContent = westCount;
+  dom.countAll.textContent = total;
+  dom.countSummit.textContent = summitCount;
+  dom.countFav.textContent = state.cameras.filter((c) => state.favorites.has(c.id)).length;
+  if (typeof updateDirectionSummary === 'function') updateDirectionSummary();
+}
+
+function getActiveChainRange(corridorId = state.corridor) {
+  const cfg = getCorridorConfig(corridorId);
+  const ccBucket = state.chainControlsByCorridor[corridorId] || { main: [], conn: [] };
+  const activePassenger = ccBucket.main.filter(
+    (c) => matchesTravelDirection(cfg.primaryRoute, c.direction, state.order, corridorId) && c.passengerCode !== 'R-0' && c.passengerCode !== 'RC'
+  );
+  if (activePassenger.length === 0) return null;
+  const minMP = Math.min(...activePassenger.map((c) => c.milepost));
+  const maxMP = Math.max(...activePassenger.map((c) => c.milepost));
+  const codes = Array.from(new Set(activePassenger.map((c) => c.passengerCode))).sort().reverse();
+  const westMost = activePassenger.find((c) => c.milepost === minMP);
+  const eastMost = activePassenger.find((c) => c.milepost === maxMP);
+  return {
+    minMP,
+    maxMP,
+    highestCode: codes[0],
+    westName: westMost?.name || 'Corridor',
+    eastName: eastMost?.name || 'Summit',
+    count: activePassenger.length
+  };
+}
+
+function getMainClosureSpans(corridorId = state.corridor) {
+  const cfg = getCorridorConfig(corridorId);
+  const spans = [];
+  state.roadClosures
+    .filter((c) => c.route === cfg.primaryRoute && (c.severity === 'full' || c.severity === 'lane'))
+    .forEach((c) => {
+      if (c.beginMP && c.endMP && c.endMP > c.beginMP) {
+        spans.push({ minMP: c.beginMP, maxMP: c.endMP, label: c.title, severity: c.severity });
+      } else if (c.milepost || c.beginMP) {
+        const mp = c.milepost || c.beginMP;
+        spans.push({ minMP: mp - 1.5, maxMP: mp + 1.5, label: c.title, severity: c.severity });
+      } else {
+        spans.push({ minMP: cfg.mpMin, maxMP: cfg.mainMpMax, label: c.title, severity: c.severity });
+      }
+    });
+  return spans;
+}
+
+function getClosureForCamera(cam) {
+  if (cam.isConnector) {
+    return state.roadClosures.find((c) => c.route === 'SR-89' && (c.severity === 'full' || c.severity === 'lane')) || null;
+  }
+  const spans = getMainClosureSpans();
+  return spans.find((s) => cam.milepost >= s.minMP - 1.2 && cam.milepost <= s.maxMP + 1.2) || null;
+}
+
+function getChainStatusForCamera(cam) {
+  if (cam.isConnector) {
+    const leg89 = state.routeLegStatus.find((l) => l.route === 'SR-89' && l.level === 'chains');
+    return leg89 ? (leg89.badge.match(/R-[123]/)?.[0] || 'R-2') : null;
+  }
+  const range = getActiveChainRange();
+  if (!range) return null;
+  if (cam.milepost >= range.minMP - 1.5 && cam.milepost <= range.maxMP + 1.5) {
+    return range.highestCode;
+  }
+  return null;
+}
+
+function stripLeadingRoutePrefix(title, route) {
+  if (!title || !route) return title || '';
+  const escaped = route.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+  return String(title).replace(new RegExp(`^${escaped}\\s+`, 'i'), '').trim();
+}
+
+function renderClosureBannerAndRouteStrip() {
+  const cfg = getCorridorConfig();
+  const isEB = state.order === 'eb';
+  const dirWord = isEB ? 'Eastbound' : 'Westbound';
+  const dirShort = isEB ? 'EB' : 'WB';
+  const routeSpanText = isEB ? cfg.tripArrowEB : cfg.tripArrowWB;
+
+  dom.routeLegCards.innerHTML = state.routeLegStatus
+    .map((leg) => `
+      <div class="route-leg-card leg-${leg.level}" data-open-conditions="${leg.level === 'closed' ? 'closures' : 'chains'}" role="button" tabindex="0" title="${escapeHtml(leg.detail)}">
+        <div class="route-leg-top">
+          <span class="route-leg-hwy">${escapeHtml(leg.displayRoute || leg.route)}</span>
+          <span class="route-leg-badge ${leg.badgeClass}">${escapeHtml(leg.badge)}</span>
+        </div>
+        <div class="route-leg-span">${escapeHtml(leg.span)}</div>
+        <div class="route-leg-detail">${escapeHtml(leg.detail)}</div>
+      </div>
+    `)
+    .join('');
+
+  dom.routeLegCards.querySelectorAll('[data-open-conditions]').forEach((card) => {
+    const targetTab = card.getAttribute('data-open-conditions') || 'closures';
+    card.addEventListener('click', () => openConditionsDrawer(targetTab));
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openConditionsDrawer(targetTab);
+      }
+    });
+  });
+
+  const fullOrLane = state.roadClosures.filter((c) => c.severity === 'full' || c.severity === 'lane');
+  const truckOnly = state.showTruckInfo ? state.roadClosures.filter((c) => c.severity === 'truck') : [];
+  const isCompactViewport = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+  const defaultVisibleCount = isCompactViewport ? 1 : 2;
+
+  if (fullOrLane.length > 0) {
+    const maxCount = state.closureBannerExpanded ? Math.min(fullOrLane.length, 6) : defaultVisibleCount;
+    const shown = fullOrLane.slice(0, maxCount);
+    const hasMore = fullOrLane.length > defaultVisibleCount;
+    dom.closureAlertBanner.className = 'closure-alert-banner';
+    dom.closureAlertBanner.innerHTML = `
+      <div class="closure-banner-top">
+        <div class="closure-banner-title">
+          <span class="closure-pill-tag">${cfg.primaryRoute} ${dirShort} CLOSED</span>
+          <span>${fullOrLane.length} active ${dirWord.toLowerCase()} closure${fullOrLane.length === 1 ? '' : 's'} (${routeSpanText})</span>
+        </div>
+        <div class="closure-banner-actions">
+          ${hasMore ? `<button type="button" class="closure-expand-btn" id="bannerExpandBtn">${state.closureBannerExpanded ? 'Show fewer ▴' : `Show all ${fullOrLane.length} ▾`}</button>` : ''}
+          <button type="button" class="icon-btn small" id="bannerDetailsBtn">Bulletins ↓</button>
+        </div>
+      </div>
+      <div class="closure-banner-list">
+        ${shown.map((c) => {
+          const cleanTitle = stripLeadingRoutePrefix(c.title, c.route);
+          return `
+            <div class="closure-banner-item">
+              <span class="closure-route-chip">${escapeHtml(c.route)}</span>
+              <span class="closure-banner-item-text"><strong>${escapeHtml(cleanTitle)}:</strong> ${escapeHtml(c.detail)}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    dom.closureAlertBanner.querySelector('#bannerExpandBtn')?.addEventListener('click', () => {
+      state.closureBannerExpanded = !state.closureBannerExpanded;
+      renderClosureBannerAndRouteStrip();
+    });
+    dom.closureAlertBanner.querySelector('#bannerDetailsBtn')?.addEventListener('click', () => openConditionsDrawer('closures'));
+  } else if (truckOnly.length > 0) {
+    const maxCount = state.closureBannerExpanded ? Math.min(truckOnly.length, 4) : defaultVisibleCount;
+    const shown = truckOnly.slice(0, maxCount);
+    const hasMore = truckOnly.length > defaultVisibleCount;
+    dom.closureAlertBanner.className = 'closure-alert-banner severity-truck';
+    dom.closureAlertBanner.innerHTML = `
+      <div class="closure-banner-top">
+        <div class="closure-banner-title">
+          <span class="closure-pill-tag">${cfg.primaryRoute} ${dirShort} TRUCKS</span>
+          <span>Passenger lanes open · Commercial truck restrictions active</span>
+        </div>
+        <div class="closure-banner-actions">
+          ${hasMore ? `<button type="button" class="closure-expand-btn" id="bannerExpandBtn">${state.closureBannerExpanded ? 'Show fewer ▴' : `Show all ${truckOnly.length} ▾`}</button>` : ''}
+          <button type="button" class="icon-btn small" id="bannerDetailsBtn">Details ↓</button>
+        </div>
+      </div>
+      <div class="closure-banner-list">
+        ${shown.map((c) => `
+          <div class="closure-banner-item">
+            <span class="closure-route-chip">${escapeHtml(c.route)}</span>
+            <span class="closure-banner-item-text">${escapeHtml(c.detail)}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    dom.closureAlertBanner.querySelector('#bannerExpandBtn')?.addEventListener('click', () => {
+      state.closureBannerExpanded = !state.closureBannerExpanded;
+      renderClosureBannerAndRouteStrip();
+    });
+    dom.closureAlertBanner.querySelector('#bannerDetailsBtn')?.addEventListener('click', () => openConditionsDrawer('closures'));
+  } else {
+    dom.closureAlertBanner.className = 'closure-alert-banner hidden';
+    dom.closureAlertBanner.innerHTML = '';
+  }
+}
+
+function renderChainControlsAndCms() {
+  const cfg = getCorridorConfig();
+  const isEB = state.order === 'eb';
+  const dirShortLabel = isEB ? 'EB' : 'WB';
+  const dirWord = isEB ? 'Eastbound' : 'Westbound';
+  const tripArrow = isEB ? cfg.tripArrowEB : cfg.tripArrowWB;
+
+  const range = getActiveChainRange();
+  const connChainLeg = state.routeLegStatus.find((l) => l.route !== cfg.primaryRoute && l.level === 'chains');
+  const hasFullClosure = state.roadClosures.some((c) => c.severity === 'full' || c.severity === 'lane');
+  const pill = dom.chainBannerPill;
+  const pillText = pill.querySelector('.status-pill-text');
+
+  pill.classList.remove('status-loading', 'status-clear', 'status-chains', 'status-severe');
+  dom.conditionsDrawer.classList.remove('has-chains', 'has-closure');
+
+  if (hasFullClosure) {
+    const first = state.roadClosures.find((c) => c.severity === 'full' || c.severity === 'lane');
+    pill.classList.add('status-severe');
+    pillText.textContent = `${dirShortLabel} CLOSED · ${first.route}`;
+    dom.conditionsDrawer.classList.add('has-closure');
+    dom.conditionsDrawerBadge.textContent = `${dirShortLabel} CLOSED`;
+    dom.conditionsSummaryText.textContent = `${first.title} — tap to view all ${dirWord.toLowerCase()} closures, chain controls & highway signs.`;
+  } else if (range) {
+    const isSevere = range.highestCode === 'R-3';
+    pill.classList.add(isSevere ? 'status-severe' : 'status-chains');
+    pillText.textContent = `${dirShortLabel} ${range.highestCode} Chains`;
+    dom.conditionsDrawer.classList.add(isSevere ? 'has-closure' : 'has-chains');
+    dom.conditionsDrawerBadge.textContent = `${dirShortLabel} ${range.highestCode} ACTIVE`;
+    const spanText = isEB ? `${range.westName} → ${range.eastName}` : `${range.eastName} → ${range.westName}`;
+    dom.conditionsSummaryText.textContent = `${cfg.primaryRoute} ${dirWord} open with ${range.highestCode} chains (${spanText}) + connecting routes monitored.`;
+  } else if (connChainLeg) {
+    pill.classList.add('status-chains');
+    pillText.textContent = `${connChainLeg.route} ${connChainLeg.badge}`;
+    dom.conditionsDrawer.classList.add('has-chains');
+    dom.conditionsDrawerBadge.textContent = `${connChainLeg.displayRoute} CHAINS`;
+    dom.conditionsSummaryText.textContent = `${cfg.primaryRoute} ${dirWord} clear, while ${connChainLeg.displayRoute} (${connChainLeg.span}) has active chain controls.`;
+  } else {
+    pill.classList.add('status-clear');
+    pillText.textContent = `${dirShortLabel} Open`;
+    dom.conditionsDrawerBadge.textContent = `${dirShortLabel} OPEN · R-0`;
+    dom.conditionsSummaryText.textContent = `No ${dirWord.toLowerCase()} road closures or chain controls posted along ${tripArrow}.`;
+  }
+
+  dom.legendChainItem.classList.toggle('hidden', !range);
+  dom.legendClosureItem.classList.toggle('hidden', getMainClosureSpans().length === 0);
+
+  const ccBucket = state.chainControlsByCorridor[state.corridor] || { main: [], conn: [] };
+  const dirCC = [...ccBucket.main, ...ccBucket.conn]
+    .filter((cc) => matchesTravelDirection(cc.route, cc.direction));
+  const dirCmsSigns = state.cmsSigns
+    .filter((sign) => matchesTravelDirection(sign.route || cfg.primaryRoute, sign.direction))
+    .filter((sign) => {
+      if (state.showTruckInfo) return true;
+      const allText = sign.pages.flat().join(' ');
+      return !/\b(turning all trucks|trucks only|truck screen|brake check)\b/i.test(allText);
+    })
+    .sort((a, b) => (isEB ? a.milepost - b.milepost : b.milepost - a.milepost));
+
+  dom.conditionsCounts.textContent = `${state.roadClosures.length} closures · ${dirCC.length} checkpoints · ${dirCmsSigns.length} signs`;
+  if (dom.tabCountClosures) dom.tabCountClosures.textContent = state.roadClosures.length;
+  if (dom.tabCountChains) dom.tabCountChains.textContent = dirCC.length;
+  if (dom.tabCountSigns) dom.tabCountSigns.textContent = dirCmsSigns.length;
+
+  // Smart default mobile/iPad tab based on live conditions unless user manually clicked one
+  if (!state.userPickedConditionsTab && typeof setActiveConditionsTab === 'function') {
+    const autoTab = hasFullClosure || state.roadClosures.length > 0
+      ? 'closures'
+      : (range || connChainLeg) ? 'chains' : dirCmsSigns.length > 0 ? 'signs' : 'closures';
+    setActiveConditionsTab(autoTab, false);
+  }
+
+  // 1. Road Closures column
+  if (state.roadClosures.length === 0) {
+    dom.roadClosuresList.innerHTML = `
+      <div class="chain-row">
+        <div>
+          <div class="chain-loc">No Active ${dirWord} Road Closures</div>
+          <div class="chain-meta">${escapeHtml(isEB ? cfg.breadcrumbEB : cfg.breadcrumbWB)} — all monitored legs open.</div>
+        </div>
+        <div class="chain-pills"><span class="cc-tag">OPEN</span></div>
+      </div>
+    `;
+  } else {
+    dom.roadClosuresList.innerHTML = state.roadClosures
+      .map((c) => {
+        const isFull = c.severity === 'full' || c.severity === 'lane';
+        const isTruck = c.severity === 'truck';
+        const rowClass = isFull ? 'closure-row' : isTruck ? 'truck-closure-row' : '';
+        const tagClass = isFull ? 'cc-danger' : isTruck ? 'cc-warn' : 'cc-truck';
+        const tagLabel = c.severity === 'full' ? 'CLOSED' : c.severity === 'lane' ? 'LANE' : isTruck ? 'TRUCKS' : 'FACILITY';
+        return `
+          <div class="chain-row ${rowClass}">
+            <div>
+              <div class="chain-loc">${escapeHtml(c.title)}</div>
+              <div class="chain-meta">${escapeHtml(c.detail)}</div>
+              <div class="chain-meta mono muted">${escapeHtml(c.source)}</div>
+            </div>
+            <div class="chain-pills">
+              <span class="cc-tag ${tagClass}">${tagLabel}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // 2. Chain Controls column
+  if (dirCC.length === 0) {
+    dom.chainControlList.innerHTML = `<div class="empty-note">No ${dirWord.toLowerCase()} chain control checkpoints reported.</div>`;
+  } else {
+    const isRowActive = (cc) =>
+      cc.passengerCode !== 'R-0' || (state.showTruckInfo && cc.truckCodes.length > 0);
+    const routeRankMap = {
+      i80: isEB ? { 'I-80': 1, 'SR-267': 2, 'SR-89': 3, 'SR-28': 4 } : { 'SR-267': 1, 'SR-28': 2, 'SR-89': 3, 'I-80': 4 },
+      us50: isEB ? { 'US-50': 1, 'SR-89': 2, 'SR-88': 3 } : { 'SR-88': 1, 'SR-89': 2, 'US-50': 3 },
+      sr88: isEB ? { 'SR-88': 1, 'SR-89': 2 } : { 'SR-89': 1, 'SR-88': 2 }
+    };
+    const rRank = routeRankMap[state.corridor] || routeRankMap.i80;
+    const sorted = [...dirCC].sort(
+      (a, b) =>
+        Number(b.isClosed) - Number(a.isClosed) ||
+        Number(isRowActive(b)) - Number(isRowActive(a)) ||
+        (rRank[a.route] || 9) - (rRank[b.route] || 9) ||
+        (isEB ? a.milepost - b.milepost : b.milepost - a.milepost)
+    );
+    dom.chainControlList.innerHTML = sorted
+      .map((cc) => {
+        const dirShort = cc.direction ? cc.direction.slice(0, 1).toUpperCase() + 'B' : '';
+        const codeClass = cc.passengerCode === 'RC' || cc.passengerCode === 'R-3'
+          ? 'cc-danger'
+          : cc.passengerCode !== 'R-0' ? 'cc-warn' : '';
+        const truckBadges = state.showTruckInfo
+          ? cc.truckCodes.map((t) => `<span class="cc-tag cc-truck">TRUCKS: ${escapeHtml(t)}</span>`).join('')
+          : '';
+        const activeRow = isRowActive(cc);
+        return `
+          <div class="chain-row ${cc.isClosed ? 'closure-row' : activeRow ? 'active-chain' : ''}">
+            <div>
+              <div class="chain-loc"><span class="mono small muted">${escapeHtml(cc.route)}</span> · ${escapeHtml(cc.name)} ${dirShort ? `<span class="muted mono small">(${dirShort})</span>` : ''}</div>
+              <div class="chain-meta mono">MP ${cc.milepost.toFixed(1)}${cc.elevation > 0 ? ` · ${cc.elevation.toLocaleString()} ft` : ''}</div>
+            </div>
+            <div class="chain-pills">
+              <span class="cc-tag ${codeClass}">${cc.passengerCode === 'RC' ? 'CLOSED' : escapeHtml(cc.passengerCode)}</span>
+              ${truckBadges}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // 3. CMS Electronic Highway Signs
+  if (dirCmsSigns.length === 0) {
+    dom.cmsSignList.innerHTML = `<div class="empty-note">No active ${dirWord.toLowerCase()} overhead highway messages currently posted.</div>`;
+  } else {
+    dom.cmsSignList.innerHTML = dirCmsSigns
+      .map((sign) => {
+        const rawPage = sign.pages[state.cmsPhaseIndex % sign.pages.length];
+        const page = state.showTruckInfo
+          ? rawPage
+          : rawPage.filter((line) => !/trucks?\s*(maximum|max|screen|turn)/i.test(line));
+        const displayLines = page.length > 0 ? page : rawPage;
+        const dirShort = sign.direction ? sign.direction.slice(0, 1).toUpperCase() + 'B' : '';
+        return `
+          <div class="cms-sign" data-cms-id="${escapeHtml(sign.id)}">
+            <div class="cms-sign-loc">
+              <span>${escapeHtml(sign.name)}</span>
+              <span>${escapeHtml(sign.route)} ${dirShort} · MP ${sign.milepost.toFixed(0)}</span>
+            </div>
+            <div class="cms-led-display">
+              ${displayLines.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+}
