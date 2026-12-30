@@ -49,6 +49,7 @@ export default async function handler(_req, res) {
   res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
   res.status(200).json({
     fetchedAt: Date.now(),
+    buildId: process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || 'local',
     routes
   });
 }

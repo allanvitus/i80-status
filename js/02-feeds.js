@@ -70,8 +70,22 @@ async function fetchAllFeeds(isBackgroundMetaRefresh = false) {
     state.cmsByCorridor = parseAllCmsSigns(combinedCms);
   }
 
-  // 5. Store raw CHIN bulletins & compute closures/legs for all corridors
-  state.rawRoadsData = roadsRes.status === 'fulfilled' ? roadsRes.value : state.rawRoadsData;
+  // 5. Store raw CHIN bulletins & check if a newer production build was deployed
+  if (roadsRes.status === 'fulfilled' && roadsRes.value) {
+    const incomingBuild = roadsRes.value.buildId;
+    if (incomingBuild && incomingBuild !== 'local') {
+      if (!state.buildId) {
+        state.buildId = incomingBuild;
+      } else if (state.buildId !== incomingBuild) {
+        state.pendingReload = true;
+        if (!document.hidden) {
+          setTimeout(() => window.location.reload(), 400);
+          return;
+        }
+      }
+    }
+    state.rawRoadsData = roadsRes.value;
+  }
   syncActiveCorridorSlice();
   computeClosuresAndRouteLegs(state.rawRoadsData);
 

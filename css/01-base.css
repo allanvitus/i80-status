@@ -886,7 +886,8 @@ a,
   background: color-mix(in srgb, rgba(249, 115, 22, 0.12) 48%, var(--bg-inset));
 }
 
-.route-leg-card.leg-chains {
+.route-leg-card.leg-chains,
+.route-leg-card.leg-lane {
   border-color: var(--amber-border);
   border-left-color: var(--amber);
   background: color-mix(in srgb, var(--amber-bg) 38%, var(--bg-inset));

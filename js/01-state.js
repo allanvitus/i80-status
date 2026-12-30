@@ -55,7 +55,9 @@ const state = {
   mapTileLayer: null,
   mapMarkersLayer: null,
   mapStyle: 'road',
-  hasHlsProxy: false
+  hasHlsProxy: false,
+  buildId: null,
+  pendingReload: false
 };
 
 // DOM References
@@ -339,6 +341,9 @@ async function detectHlsProxy() {
       state.hasHlsProxy = true;
       const data = await res.json().catch(() => ({}));
       state.xApiConfigured = Boolean(data.xApiConfigured);
+      if (data.buildId && data.buildId !== 'local' && !state.buildId) {
+        state.buildId = data.buildId;
+      }
       return;
     }
   } catch {
@@ -545,6 +550,10 @@ function bindEvents() {
         stopModalMedia();
       }
     } else {
+      if (state.pendingReload) {
+        window.location.reload();
+        return;
+      }
       if (Date.now() - (state.lastFeedSyncAt || 0) >= 45000) {
         fetchAllFeeds(true);
       }

@@ -206,7 +206,15 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
       return { ...leg, level: 'closed', badge: 'ROAD CLOSED', badgeClass: 'badge-closed', detail: fullClosure.detail };
     }
     if (laneClosure) {
-      return { ...leg, level: 'closed', badge: 'LANE CLOSED', badgeClass: 'badge-closed', detail: laneClosure.detail };
+      const isOneWay = /one-?way/i.test(`${laneClosure.title} ${laneClosure.detail}`);
+      const laneBadge = isOneWay ? 'ONE-WAY TRAFFIC' : 'LANE CLOSURE';
+      return {
+        ...leg,
+        level: 'lane',
+        badge: highestCC ? `${highestCC} · ${isOneWay ? '1-WAY' : 'LANE'}` : laneBadge,
+        badgeClass: 'badge-chains',
+        detail: `${laneClosure.title} — ${laneClosure.detail}`
+      };
     }
     if (truckClosure && highestCC) {
       return { ...leg, level: 'truck', badge: `${highestCC} · TRUCK CLOSURE`, badgeClass: 'badge-truck', detail: `Passenger open (${highestCC}) · ${truckClosure.title}` };
@@ -224,33 +232,92 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
   return { closures, routeLegStatus };
 }
 
+function getCorridorBlockageStatus(corridorId, routeLegStatus = []) {
+  const byRoute = (r) => routeLegStatus.filter((l) => l.route === r);
+  const anyClosed = (legs) => legs.some((l) => l.level === 'closed');
+
+  if (corridorId === 'i80') {
+    const i80Closed = anyClosed(byRoute('I-80'));
+    const sr267Closed = anyClosed(byRoute('SR-267'));
+    const lakeAltClosed = anyClosed(byRoute('SR-89')) || anyClosed(byRoute('SR-28'));
+
+    // Whole route to Kings Beach is ONLY blocked if I-80 itself is closed,
+    // OR BOTH Kings Beach connectors (SR-267 direct AND SR-89/SR-28 lake alt) are closed.
+    const routeBlocked = i80Closed || (sr267Closed && lakeAltClosed);
+    let altOpenNote = '';
+    if (!routeBlocked && sr267Closed && !lakeAltClosed) {
+      altOpenNote = 'Kings Beach reachable via SR-89 / SR-28';
+    } else if (!routeBlocked && lakeAltClosed && !sr267Closed) {
+      altOpenNote = 'Kings Beach reachable via SR-267';
+    }
+    return {
+      routeBlocked,
+      hasAltClosure: !routeBlocked && (sr267Closed || lakeAltClosed),
+      altOpenNote
+    };
+  }
+
+  if (corridorId === 'us50') {
+    const us50Closed = anyClosed(byRoute('US-50'));
+    const connClosed = anyClosed(byRoute('SR-89')) || anyClosed(byRoute('SR-88'));
+    return {
+      routeBlocked: us50Closed,
+      hasAltClosure: !us50Closed && connClosed,
+      altOpenNote: !us50Closed && connClosed ? 'US-50 Placerville ↔ Heavenly open (connector impacted)' : ''
+    };
+  }
+
+  if (corridorId === 'sr88') {
+    // Primary Jackson <-> Kirkwood legs vs Carson Pass / SR-89 east of Kirkwood
+    const toKirkwoodLegs = routeLegStatus.filter(
+      (l) => l.route === 'SR-88' && /lower|spur/i.test(l.displayRoute || '')
+    );
+    const eastConnLegs = routeLegStatus.filter(
+      (l) => l.route === 'SR-89' || /pass/i.test(l.displayRoute || '')
+    );
+    const toKirkwoodClosed = anyClosed(toKirkwoodLegs);
+    const eastConnClosed = anyClosed(eastConnLegs);
+    return {
+      routeBlocked: toKirkwoodClosed,
+      hasAltClosure: !toKirkwoodClosed && eastConnClosed,
+      altOpenNote: !toKirkwoodClosed && eastConnClosed ? 'Jackson ↔ Kirkwood open (Carson Pass / SR-89 closed)' : ''
+    };
+  }
+
+  return { routeBlocked: anyClosed(routeLegStatus), hasAltClosure: false, altOpenNote: '' };
+}
+
 function computeClosuresAndRouteLegs(roadsData) {
   // Compute active corridor
   const activeRes = buildClosuresAndLegsForCorridor(roadsData, state.corridor, state.order);
   state.roadClosures = activeRes.closures;
   state.routeLegStatus = activeRes.routeLegStatus;
 
-  // Also update the live status badge on each of the 3 top corridor switcher tabs
-  // (Reflect each corridor's own primary highway + SR-89/Kings Beach legs so US-50 doesn't show CLOSED solely from SR-88 Carson Pass)
+  // Update the live status badge on each of the 3 top corridor switcher tabs
+  // Only mark a corridor tab CLOSED when the primary destination route is actually blocked!
   ['i80', 'us50', 'sr88'].forEach((corId) => {
     const el = document.getElementById(`corridorStatus_${corId}`);
     if (!el) return;
     const res = corId === state.corridor
       ? activeRes
       : buildClosuresAndLegsForCorridor(roadsData, corId, state.order);
+    const blockage = getCorridorBlockageStatus(corId, res.routeLegStatus);
     const coreLegs = corId === 'us50'
       ? res.routeLegStatus.filter((l) => l.route === 'US-50' || l.route === 'SR-89')
       : res.routeLegStatus;
-    const hasClosed = coreLegs.some((l) => l.level === 'closed');
     const chainLeg = coreLegs.find((l) => l.level === 'chains' || l.level === 'truck');
+    const laneLeg = coreLegs.find((l) => l.level === 'lane');
     el.className = 'corridor-tab-status';
-    if (hasClosed) {
+    if (blockage.routeBlocked) {
       el.classList.add('st-closed');
       el.textContent = 'CLOSED';
     } else if (chainLeg) {
       el.classList.add('st-chains');
       const codeMatch = chainLeg.badge.match(/R-[123]/);
       el.textContent = codeMatch ? codeMatch[0] : 'CHAINS';
+    } else if (blockage.hasAltClosure || laneLeg) {
+      el.classList.add('st-chains');
+      el.textContent = 'ADVISORY';
     } else {
       el.classList.add('st-open');
       el.textContent = 'OPEN';
@@ -375,24 +442,59 @@ function renderClosureBannerAndRouteStrip() {
     });
   });
 
-  const fullOrLane = state.roadClosures.filter((c) => c.severity === 'full' || c.severity === 'lane');
+  const blockage = getCorridorBlockageStatus(state.corridor, state.routeLegStatus);
+  const fullClosures = state.roadClosures.filter((c) => c.severity === 'full');
+  const laneClosures = state.roadClosures.filter((c) => c.severity === 'lane');
   const truckOnly = state.showTruckInfo ? state.roadClosures.filter((c) => c.severity === 'truck') : [];
   const isCompactViewport = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
   const defaultVisibleCount = isCompactViewport ? 1 : 2;
 
-  if (fullOrLane.length > 0) {
-    const maxCount = state.closureBannerExpanded ? Math.min(fullOrLane.length, 6) : defaultVisibleCount;
-    const shown = fullOrLane.slice(0, maxCount);
-    const hasMore = fullOrLane.length > defaultVisibleCount;
+  if (blockage.routeBlocked && fullClosures.length > 0) {
+    const maxCount = state.closureBannerExpanded ? Math.min(fullClosures.length, 6) : defaultVisibleCount;
+    const shown = fullClosures.slice(0, maxCount);
+    const hasMore = fullClosures.length > defaultVisibleCount;
     dom.closureAlertBanner.className = 'closure-alert-banner';
     dom.closureAlertBanner.innerHTML = `
       <div class="closure-banner-top">
         <div class="closure-banner-title">
           <span class="closure-pill-tag">${cfg.primaryRoute} ${dirShort} CLOSED</span>
-          <span>${fullOrLane.length} active ${dirWord.toLowerCase()} closure${fullOrLane.length === 1 ? '' : 's'} (${routeSpanText})</span>
+          <span>${fullClosures.length} active ${dirWord.toLowerCase()} road closure${fullClosures.length === 1 ? '' : 's'} (${routeSpanText})</span>
         </div>
         <div class="closure-banner-actions">
-          ${hasMore ? `<button type="button" class="closure-expand-btn" id="bannerExpandBtn">${state.closureBannerExpanded ? 'Show fewer ▴' : `Show all ${fullOrLane.length} ▾`}</button>` : ''}
+          ${hasMore ? `<button type="button" class="closure-expand-btn" id="bannerExpandBtn">${state.closureBannerExpanded ? 'Show fewer ▴' : `Show all ${fullClosures.length} ▾`}</button>` : ''}
+          <button type="button" class="icon-btn small" id="bannerDetailsBtn">Bulletins ↓</button>
+        </div>
+      </div>
+      <div class="closure-banner-list">
+        ${shown.map((c) => {
+          const cleanTitle = stripLeadingRoutePrefix(c.title, c.route);
+          return `
+            <div class="closure-banner-item">
+              <span class="closure-route-chip">${escapeHtml(c.route)}</span>
+              <span class="closure-banner-item-text"><strong>${escapeHtml(cleanTitle)}:</strong> ${escapeHtml(c.detail)}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    dom.closureAlertBanner.querySelector('#bannerExpandBtn')?.addEventListener('click', () => {
+      state.closureBannerExpanded = !state.closureBannerExpanded;
+      renderClosureBannerAndRouteStrip();
+    });
+    dom.closureAlertBanner.querySelector('#bannerDetailsBtn')?.addEventListener('click', () => openConditionsDrawer('closures'));
+  } else if (blockage.hasAltClosure && fullClosures.length > 0) {
+    const maxCount = state.closureBannerExpanded ? Math.min(fullClosures.length, 5) : defaultVisibleCount;
+    const shown = fullClosures.slice(0, maxCount);
+    const hasMore = fullClosures.length > defaultVisibleCount;
+    dom.closureAlertBanner.className = 'closure-alert-banner severity-truck';
+    dom.closureAlertBanner.innerHTML = `
+      <div class="closure-banner-top">
+        <div class="closure-banner-title">
+          <span class="closure-pill-tag">ALT ROUTE CLOSED</span>
+          <span>${escapeHtml(blockage.altOpenNote || `${cfg.primaryRoute} ${dirWord} open · Alternate connector closed`)}</span>
+        </div>
+        <div class="closure-banner-actions">
+          ${hasMore ? `<button type="button" class="closure-expand-btn" id="bannerExpandBtn">${state.closureBannerExpanded ? 'Show fewer ▴' : `Show all ${fullClosures.length} ▾`}</button>` : ''}
           <button type="button" class="icon-btn small" id="bannerDetailsBtn">Bulletins ↓</button>
         </div>
       </div>
@@ -443,6 +545,30 @@ function renderClosureBannerAndRouteStrip() {
       renderClosureBannerAndRouteStrip();
     });
     dom.closureAlertBanner.querySelector('#bannerDetailsBtn')?.addEventListener('click', () => openConditionsDrawer('closures'));
+  } else if (laneClosures.length > 0 && laneClosures.some((c) => c.route === cfg.primaryRoute)) {
+    // Only show an amber lane-control advisory banner if it's on the primary highway itself
+    const primaryLanes = laneClosures.filter((c) => c.route === cfg.primaryRoute);
+    dom.closureAlertBanner.className = 'closure-alert-banner severity-truck';
+    dom.closureAlertBanner.innerHTML = `
+      <div class="closure-banner-top">
+        <div class="closure-banner-title">
+          <span class="closure-pill-tag">${cfg.primaryRoute} ${dirShort} LANE WORK</span>
+          <span>Route open · Active lane / traffic control reported</span>
+        </div>
+        <div class="closure-banner-actions">
+          <button type="button" class="icon-btn small" id="bannerDetailsBtn">Details ↓</button>
+        </div>
+      </div>
+      <div class="closure-banner-list">
+        ${primaryLanes.slice(0, 2).map((c) => `
+          <div class="closure-banner-item">
+            <span class="closure-route-chip">${escapeHtml(c.route)}</span>
+            <span class="closure-banner-item-text"><strong>${escapeHtml(stripLeadingRoutePrefix(c.title, c.route))}:</strong> ${escapeHtml(c.detail)}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    dom.closureAlertBanner.querySelector('#bannerDetailsBtn')?.addEventListener('click', () => openConditionsDrawer('closures'));
   } else {
     dom.closureAlertBanner.className = 'closure-alert-banner hidden';
     dom.closureAlertBanner.innerHTML = '';
@@ -458,20 +584,21 @@ function renderChainControlsAndCms() {
 
   const range = getActiveChainRange();
   const connChainLeg = state.routeLegStatus.find((l) => l.route !== cfg.primaryRoute && l.level === 'chains');
-  const hasFullClosure = state.roadClosures.some((c) => c.severity === 'full' || c.severity === 'lane');
+  const laneLeg = state.routeLegStatus.find((l) => l.level === 'lane');
+  const blockage = getCorridorBlockageStatus(state.corridor, state.routeLegStatus);
   const pill = dom.chainBannerPill;
   const pillText = pill.querySelector('.status-pill-text');
 
   pill.classList.remove('status-loading', 'status-clear', 'status-chains', 'status-severe');
   dom.conditionsDrawer.classList.remove('has-chains', 'has-closure');
 
-  if (hasFullClosure) {
-    const first = state.roadClosures.find((c) => c.severity === 'full' || c.severity === 'lane');
+  if (blockage.routeBlocked) {
+    const first = state.roadClosures.find((c) => c.severity === 'full') || state.roadClosures[0];
     pill.classList.add('status-severe');
-    pillText.textContent = `${dirShortLabel} CLOSED · ${first.route}`;
+    pillText.textContent = `${dirShortLabel} CLOSED · ${first ? first.route : cfg.primaryRoute}`;
     dom.conditionsDrawer.classList.add('has-closure');
     dom.conditionsDrawerBadge.textContent = `${dirShortLabel} CLOSED`;
-    dom.conditionsSummaryText.textContent = `${first.title} — tap to view all ${dirWord.toLowerCase()} closures, chain controls & highway signs.`;
+    dom.conditionsSummaryText.textContent = `${first ? first.title : `${cfg.primaryRoute} ${dirWord} Closed`} — tap to view all ${dirWord.toLowerCase()} closures, chain controls & highway signs.`;
   } else if (range) {
     const isSevere = range.highestCode === 'R-3';
     pill.classList.add(isSevere ? 'status-severe' : 'status-chains');
@@ -479,13 +606,26 @@ function renderChainControlsAndCms() {
     dom.conditionsDrawer.classList.add(isSevere ? 'has-closure' : 'has-chains');
     dom.conditionsDrawerBadge.textContent = `${dirShortLabel} ${range.highestCode} ACTIVE`;
     const spanText = isEB ? `${range.westName} → ${range.eastName}` : `${range.eastName} → ${range.westName}`;
-    dom.conditionsSummaryText.textContent = `${cfg.primaryRoute} ${dirWord} open with ${range.highestCode} chains (${spanText}) + connecting routes monitored.`;
+    const altSuffix = blockage.altOpenNote ? ` · ${blockage.altOpenNote}` : '';
+    dom.conditionsSummaryText.textContent = `${cfg.primaryRoute} ${dirWord} open with ${range.highestCode} chains (${spanText})${altSuffix}.`;
+  } else if (blockage.hasAltClosure) {
+    pill.classList.add('status-chains');
+    pillText.textContent = `${dirShortLabel} Open · Alt Closed`;
+    dom.conditionsDrawer.classList.add('has-chains');
+    dom.conditionsDrawerBadge.textContent = `ALT ROUTE CLOSED`;
+    dom.conditionsSummaryText.textContent = `${blockage.altOpenNote || `${cfg.primaryRoute} ${dirWord} open`} — tap to view connector closure bulletins & signs.`;
   } else if (connChainLeg) {
     pill.classList.add('status-chains');
     pillText.textContent = `${connChainLeg.route} ${connChainLeg.badge}`;
     dom.conditionsDrawer.classList.add('has-chains');
     dom.conditionsDrawerBadge.textContent = `${connChainLeg.displayRoute} CHAINS`;
     dom.conditionsSummaryText.textContent = `${cfg.primaryRoute} ${dirWord} clear, while ${connChainLeg.displayRoute} (${connChainLeg.span}) has active chain controls.`;
+  } else if (laneLeg) {
+    pill.classList.add('status-clear');
+    pillText.textContent = `${dirShortLabel} Open · ${laneLeg.route} 1-Way`;
+    dom.conditionsDrawer.classList.add('has-chains');
+    dom.conditionsDrawerBadge.textContent = `${dirShortLabel} OPEN · LANE WORK`;
+    dom.conditionsSummaryText.textContent = `${tripArrow} open · Minor traffic control on ${laneLeg.displayRoute} (${laneLeg.badge}).`;
   } else {
     pill.classList.add('status-clear');
     pillText.textContent = `${dirShortLabel} Open`;
@@ -515,9 +655,9 @@ function renderChainControlsAndCms() {
 
   // Smart default mobile/iPad tab based on live conditions unless user manually clicked one
   if (!state.userPickedConditionsTab && typeof setActiveConditionsTab === 'function') {
-    const autoTab = hasFullClosure || state.roadClosures.length > 0
+    const autoTab = blockage.routeBlocked
       ? 'closures'
-      : (range || connChainLeg) ? 'chains' : dirCmsSigns.length > 0 ? 'signs' : 'closures';
+      : (range || connChainLeg) ? 'chains' : state.roadClosures.length > 0 ? 'closures' : dirCmsSigns.length > 0 ? 'signs' : 'closures';
     setActiveConditionsTab(autoTab, false);
   }
 
@@ -535,11 +675,12 @@ function renderChainControlsAndCms() {
   } else {
     dom.roadClosuresList.innerHTML = state.roadClosures
       .map((c) => {
-        const isFull = c.severity === 'full' || c.severity === 'lane';
+        const isFull = c.severity === 'full';
+        const isLane = c.severity === 'lane';
         const isTruck = c.severity === 'truck';
-        const rowClass = isFull ? 'closure-row' : isTruck ? 'truck-closure-row' : '';
-        const tagClass = isFull ? 'cc-danger' : isTruck ? 'cc-warn' : 'cc-truck';
-        const tagLabel = c.severity === 'full' ? 'CLOSED' : c.severity === 'lane' ? 'LANE' : isTruck ? 'TRUCKS' : 'FACILITY';
+        const rowClass = isFull ? 'closure-row' : (isLane || isTruck) ? 'truck-closure-row' : '';
+        const tagClass = isFull ? 'cc-danger' : (isLane || isTruck) ? 'cc-warn' : 'cc-truck';
+        const tagLabel = isFull ? 'CLOSED' : isLane ? '1-WAY / LANE' : isTruck ? 'TRUCKS' : 'FACILITY';
         return `
           <div class="chain-row ${rowClass}">
             <div>
