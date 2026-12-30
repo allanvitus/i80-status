@@ -226,11 +226,17 @@
 
     <!-- Corridor Map View -->
     <section id="mapSection" class="map-section hidden" aria-label="Interactive Sierra Corridor Map">
-      <div id="corridorMap" class="corridor-map map-style-road"></div>
-      <div class="map-style-toggle" role="group" aria-label="Map basemap style">
-        <button type="button" class="seg-btn active" data-map-style="road">Road Map</button>
-        <button type="button" class="seg-btn" data-map-style="topo">Sierra Topo</button>
+      <div class="map-top-controls">
+        <div class="map-style-toggle" role="group" aria-label="Map basemap style">
+          <button type="button" class="seg-btn active" data-map-style="road">Road</button>
+          <button type="button" class="seg-btn" data-map-style="topo">Topo</button>
+          <button type="button" class="seg-btn" data-map-style="satellite">Satellite</button>
+        </div>
+        <a id="mapGoogleLink" class="map-gmaps-btn" href="https://www.google.com/maps/dir/?api=1&origin=Colfax,+CA&destination=Kings+Beach,+CA&waypoints=Donner+Pass,+CA|Truckee,+CA&travelmode=driving" target="_blank" rel="noopener noreferrer" title="Open active corridor route in Google Maps with live traffic">
+          <span>Google Maps Traffic ↗</span>
+        </a>
       </div>
+      <div id="corridorMap" class="corridor-map map-style-road"></div>
       <div class="map-legend-overlay">
         <span><i class="map-dot dot-low"></i> Foothills (&lt;5.5k)</span>
         <span><i class="map-dot dot-mid"></i> High Sierra</span>

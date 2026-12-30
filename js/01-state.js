@@ -53,6 +53,7 @@ const state = {
   // Map state
   map: null,
   mapTileLayer: null,
+  mapOverlayLayer: null,
   mapMarkersLayer: null,
   mapStyle: 'road',
   hasHlsProxy: false,
@@ -126,6 +127,7 @@ const dom = {
   cameraGrid: document.getElementById('cameraGrid'),
   mapSection: document.getElementById('mapSection'),
   corridorMap: document.getElementById('corridorMap'),
+  mapGoogleLink: document.getElementById('mapGoogleLink'),
   lastSyncedLabel: document.getElementById('lastSyncedLabel'),
   footerRoadsLink: document.getElementById('footerRoadsLink'),
   // Modal
@@ -263,6 +265,10 @@ function syncDirectionChrome() {
   if (dom.footerRoadsLink) {
     dom.footerRoadsLink.href = cfg.roadsLink.href;
     dom.footerRoadsLink.textContent = cfg.roadsLink.label;
+  }
+  if (dom.mapGoogleLink) {
+    dom.mapGoogleLink.href = isEB ? cfg.googleMapsEB : cfg.googleMapsWB;
+    dom.mapGoogleLink.title = `Open ${isEB ? cfg.tripArrowEB : cfg.tripArrowWB} in Google Maps with live traffic`;
   }
   updateDirectionSummary();
 }
@@ -507,6 +513,7 @@ function bindEvents() {
       state.mapStyle = btn.dataset.mapStyle;
       dom.corridorMap.classList.toggle('map-style-road', state.mapStyle === 'road');
       dom.corridorMap.classList.toggle('map-style-topo', state.mapStyle === 'topo');
+      dom.corridorMap.classList.toggle('map-style-satellite', state.mapStyle === 'satellite');
       updateMapTiles();
     });
   });

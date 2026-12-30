@@ -36,7 +36,36 @@ function updateMapTiles() {
   if (!state.map || typeof window.L === 'undefined') return;
   if (state.mapTileLayer) {
     state.map.removeLayer(state.mapTileLayer);
+    state.mapTileLayer = null;
   }
+  if (state.mapOverlayLayer) {
+    state.map.removeLayer(state.mapOverlayLayer);
+    state.mapOverlayLayer = null;
+  }
+
+  if (state.mapStyle === 'satellite') {
+    state.mapTileLayer = window.L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      {
+        attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics · Caltrans D3 & D10',
+        maxZoom: 18
+      }
+    ).addTo(state.map);
+
+    // Hybrid highway & place labels overlaid cleanly on Satellite imagery
+    state.mapOverlayLayer = window.L.layerGroup([
+      window.L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 18, opacity: 0.9 }
+      ),
+      window.L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 18, opacity: 0.9 }
+      )
+    ]).addTo(state.map);
+    return;
+  }
+
   const isTopo = state.mapStyle === 'topo';
   const tileUrl = isTopo
     ? 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'
