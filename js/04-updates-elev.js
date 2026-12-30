@@ -175,15 +175,24 @@ function renderLiveUpdates() {
   const dirTag = state.order === 'eb' ? `Eastbound (${cfg.tripArrowEB})` : `Westbound (${cfg.tripArrowWB})`;
   dom.updatesSyncMeta.textContent = `Updated ${syncTime} · ${dirTag} · ${combined.length} updates`;
 
+  const isPhoneCarousel = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+  const maxDefault = isPhoneCarousel ? 12 : 6;
+  const totalCap = Math.min(combined.length, 16);
+  const shownCount = isPhoneCarousel || state.updatesExpanded ? totalCap : Math.min(totalCap, maxDefault);
+
   if (combined.length === 0) {
     dom.liveUpdatesFeed.innerHTML = `
       <div class="empty-note">
         No active ${state.order === 'eb' ? 'Eastbound' : 'Westbound'} CHP or Caltrans alerts for ${escapeHtml(cfg.primaryRoute)} right now. Use the 𝕏 links above for latest social posts.
       </div>
     `;
+    if (dom.updatesMoreRow) {
+      dom.updatesMoreRow.classList.add('hidden');
+      dom.updatesMoreRow.innerHTML = '';
+    }
   } else {
     dom.liveUpdatesFeed.innerHTML = combined
-      .slice(0, 12)
+      .slice(0, shownCount)
       .map((item) => {
         const isChp = item.source === 'chp' || item.source === 'chp_x';
         const srcClass = isChp ? 'src-chp' : 'src-caltrans';
@@ -203,6 +212,24 @@ function renderLiveUpdates() {
         `;
       })
       .join('');
+
+    if (dom.updatesMoreRow) {
+      if (!isPhoneCarousel && totalCap > maxDefault) {
+        dom.updatesMoreRow.classList.remove('hidden');
+        dom.updatesMoreRow.innerHTML = `
+          <button type="button" class="updates-more-btn" id="updatesMoreBtn">
+            ${state.updatesExpanded ? 'Show fewer updates ▴' : `Show all ${totalCap} updates ▾`}
+          </button>
+        `;
+        dom.updatesMoreRow.querySelector('#updatesMoreBtn')?.addEventListener('click', () => {
+          state.updatesExpanded = !state.updatesExpanded;
+          renderLiveUpdates();
+        });
+      } else {
+        dom.updatesMoreRow.classList.add('hidden');
+        dom.updatesMoreRow.innerHTML = '';
+      }
+    }
   }
 
   if (!state.xApiConfigured) {

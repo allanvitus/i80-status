@@ -23,6 +23,7 @@ const state = {
   cmsSigns: [],
   showTruckInfo: localStorage.getItem('i80_show_trucks') === 'true',
   closureBannerExpanded: false,
+  updatesExpanded: false,
   activeConditionsTab: 'closures', // 'closures' | 'chains' | 'signs' (mobile/iPad drawer tabs)
   userPickedConditionsTab: false,
   order: 'eb',           // 'eb' | 'wb'
@@ -109,6 +110,7 @@ const dom = {
   updatesCaltransTabBtn: document.getElementById('updatesCaltransTabBtn'),
   updatesXLinks: document.getElementById('updatesXLinks'),
   liveUpdatesFeed: document.getElementById('liveUpdatesFeed'),
+  updatesMoreRow: document.getElementById('updatesMoreRow'),
   updatesSyncMeta: document.getElementById('updatesSyncMeta'),
   updatesXNote: document.getElementById('updatesXNote'),
   cameraSearchInput: document.getElementById('cameraSearchInput'),
@@ -289,6 +291,7 @@ function setCorridor(corridorId) {
   state.filter = state.order === 'eb' ? 'east' : 'west';
   state.search = '';
   state.closureBannerExpanded = false;
+  state.updatesExpanded = false;
   state.userPickedConditionsTab = false;
   if (dom.cameraSearchInput) dom.cameraSearchInput.value = '';
 
@@ -309,6 +312,7 @@ function setTravelDirection(order) {
   state.order = order === 'wb' ? 'wb' : 'eb';
   state.filter = state.order === 'eb' ? 'east' : 'west';
   state.closureBannerExpanded = false;
+  state.updatesExpanded = false;
   state.userPickedConditionsTab = false;
   syncDirectionChrome();
   computeClosuresAndRouteLegs(state.rawRoadsData);
@@ -417,6 +421,7 @@ function bindEvents() {
       document.querySelectorAll('[data-updates-tab]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       state.updatesTab = btn.dataset.updatesTab;
+      state.updatesExpanded = false;
       renderLiveUpdates();
     });
   });

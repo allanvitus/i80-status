@@ -766,6 +766,14 @@ kbd {
    Responsive Breakpoints (iPad 641-1024px & Mobile <=640px)
    ========================================================================== */
 
+/* Tablet / iPad Landscape (<= 1200px) */
+@media (max-width: 1200px) {
+  .updates-feed {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+}
+
 /* Tablet / iPad Landscape & Portrait (<= 1080px) */
 @media (max-width: 1080px) {
   #headerElevSummary,
@@ -819,6 +827,23 @@ kbd {
   .chain-list,
   .cms-grid {
     max-height: 360px;
+  }
+
+  /* iPad Portrait: full-width single-column feed so every update reads cleanly at full height */
+  .updates-feed {
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+  }
+  .update-item {
+    padding: 0.82rem 0.98rem;
+    gap: 0.42rem;
+  }
+  .update-title {
+    font-size: 0.94rem;
+  }
+  .update-body {
+    font-size: 0.87rem;
+    line-height: 1.5;
   }
 }
 
@@ -1171,8 +1196,19 @@ kbd {
     -webkit-overflow-scrolling: touch;
   }
   .update-item {
-    flex: 0 0 84%;
+    flex: 0 0 86%;
+    padding: 0.72rem 0.85rem;
     scroll-snap-align: start;
+  }
+  .update-title {
+    font-size: 0.88rem;
+  }
+  .update-body {
+    font-size: 0.82rem;
+    line-height: 1.44;
+  }
+  .updates-more-row {
+    display: none !important;
   }
 
   /* Map View Mobile */
