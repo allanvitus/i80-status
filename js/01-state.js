@@ -30,7 +30,7 @@ const state = {
   filter: 'east',        // Auto-matches travel direction; 'all' only when user clicks All
   search: '',
   view: 'grid',          // 'grid' | 'wall' | 'map'
-  playbackMode: 'live',  // 'live' | 'snapshot'
+  playbackMode: 'snapshot', // 'snapshot' (default lightweight 1-min) | 'live' (HLS streams)
   refreshSeconds: 60,
   countdown: 60,
   cacheBust: Date.now(),
@@ -44,7 +44,7 @@ const state = {
   cmsPhaseIndex: 0,
   // Modal state
   modalCameraId: null,
-  modalMode: 'video',
+  modalMode: 'snapshot',
   modalHls: null,
   tlPlaying: false,
   tlSpeed: 1,

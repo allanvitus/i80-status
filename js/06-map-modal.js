@@ -249,7 +249,11 @@ function renderMapMarkers() {
     marker.bindPopup(popupHtml, { maxWidth: 270 });
     marker.on('popupopen', (e) => {
       const btn = e.popup.getElement()?.querySelector('[data-map-inspect]');
-      if (btn) btn.addEventListener('click', () => openModal(cam.id, 'video'));
+      if (btn) {
+        btn.addEventListener('click', () => {
+          openModal(cam.id, state.playbackMode === 'live' ? 'video' : 'snapshot');
+        });
+      }
     });
   });
 

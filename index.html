@@ -178,16 +178,16 @@
       </div>
 
       <div class="toolbar-group toolbar-right">
-        <!-- Always-On Live Stream Toggle -->
+        <!-- Playback Mode Toggle (Defaults to lightweight 1-minute Snapshots; Live Streams 1 click away) -->
         <div class="segmented seg-playback" role="group" aria-label="Feed Playback Mode">
-          <button type="button" class="seg-btn active" data-playback="live" title="Automatically run live HLS video streams on visible cameras">
+          <button type="button" class="seg-btn active" data-playback="snapshot" title="Use lightweight 1-minute snapshots instead of continuous video">
+            <span class="seg-label-full">Snapshots</span>
+            <span class="seg-label-short">Snaps</span>
+          </button>
+          <button type="button" class="seg-btn" data-playback="live" title="Automatically run live HLS video streams on visible cameras">
             <span class="live-dot-inline"></span>
             <span class="seg-label-full">Live Streams</span>
             <span class="seg-label-short">Live</span>
-          </button>
-          <button type="button" class="seg-btn" data-playback="snapshot" title="Use lightweight 1-minute snapshots instead of continuous video">
-            <span class="seg-label-full">Snapshots</span>
-            <span class="seg-label-short">Snaps</span>
           </button>
         </div>
 
