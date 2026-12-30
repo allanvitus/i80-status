@@ -587,14 +587,30 @@ function parseChinClosures(roadsData, corridorId = state.corridor) {
         else if (/carson\s*pass|caples|picketts/i.test(text)) { beginMP = 97.5; endMP = 105.0; }
       }
 
+      // Infer inline direction from CHIN sentence if no "**For Eastbound/Westbound" section header was present
+      let effectiveDir = dir;
+      if (!effectiveDir) {
+        const hasBoth = /\b(both\s+directions|eastbound\s+and\s+westbound|westbound\s+and\s+eastbound|northbound\s+and\s+southbound|southbound\s+and\s+northbound)\b/i.test(text);
+        if (!hasBoth) {
+          const hasE = /\b(eastbound|eb)\b/i.test(text);
+          const hasW = /\b(westbound|wb)\b/i.test(text);
+          const hasN = /\b(northbound|nb)\b/i.test(text);
+          const hasS = /\b(southbound|sb)\b/i.test(text);
+          if (hasE && !hasW && !hasN && !hasS) effectiveDir = 'Eastbound';
+          else if (hasW && !hasE && !hasN && !hasS) effectiveDir = 'Westbound';
+          else if (hasN && !hasS && !hasE && !hasW) effectiveDir = 'Northbound';
+          else if (hasS && !hasN && !hasE && !hasW) effectiveDir = 'Southbound';
+        }
+      }
+
       findings.push({
         source: 'Caltrans CHIN',
         route: label,
         severity: isTruckOnly ? 'truck' : 'full',
-        direction: dir,
+        direction: effectiveDir,
         beginMP,
         endMP,
-        title: isTruckOnly ? `${label} ${dir ? dir + ' ' : ''}Truck Closure` : `${label} ${dir ? dir + ' ' : ''}ROAD CLOSED`,
+        title: isTruckOnly ? `${label} ${effectiveDir ? effectiveDir + ' ' : ''}Truck Closure` : `${label} ${effectiveDir ? effectiveDir + ' ' : ''}ROAD CLOSED`,
         detail: text
       });
     });
