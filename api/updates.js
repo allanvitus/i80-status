@@ -321,7 +321,7 @@ export default async function handler(_req, res) {
     .slice(0, 60);
 
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=60');
+  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
   res.status(200).json({
     fetchedAt: Date.now(),
     xApiConfigured: xRes.configured,

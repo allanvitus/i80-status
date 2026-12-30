@@ -99,6 +99,7 @@ async function fetchAllFeeds(isBackgroundMetaRefresh = false) {
     refreshModalSnapshot();
   }
 
+  state.lastFeedSyncAt = Date.now();
   const nowStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   dom.lastSyncedLabel.textContent = `Synced ${nowStr}`;
   dom.refreshNowBtn.classList.remove('spinning');

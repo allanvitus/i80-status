@@ -34,6 +34,7 @@ const state = {
   refreshSeconds: 60,
   countdown: 60,
   cacheBust: Date.now(),
+  lastFeedSyncAt: 0,
   favorites: new Set(JSON.parse(localStorage.getItem('i80_favs') || '[]')),
   theme: localStorage.getItem('i80_theme') || 'dark',
   activeCardStreams: new Map(),
@@ -352,11 +353,9 @@ async function detectHlsProxy() {
 }
 
 function resolveStreamUrl(rawUrl) {
-  if (!rawUrl) return '';
-  if (state.hasHlsProxy && rawUrl.startsWith('https://wzmedia.dot.ca.gov/')) {
-    return `/api/hls?url=${encodeURIComponent(rawUrl)}`;
-  }
-  return rawUrl;
+  // Stream directly from Caltrans wzmedia.dot.ca.gov (CORS Access-Control-Allow-Origin: *)
+  // so 0 bytes of live video pass through Vercel Serverless Functions.
+  return rawUrl || '';
 }
 
 function applyTheme(theme) {
@@ -536,6 +535,26 @@ function bindEvents() {
   dom.tlSlider.addEventListener('input', (e) => {
     state.tlIndex = Number(e.target.value);
     renderTimelapseFrame();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      destroyAllCardStreams();
+      syncAllCardButtonsToSnapshot();
+      if (state.modalCameraId && state.modalMode === 'video') {
+        stopModalMedia();
+      }
+    } else {
+      if (Date.now() - (state.lastFeedSyncAt || 0) >= 45000) {
+        fetchAllFeeds(true);
+      }
+      if (state.playbackMode === 'live' && state.view !== 'map') {
+        startAllVisibleCardStreams();
+      }
+      if (state.modalCameraId && state.modalMode === 'video') {
+        setModalMode('video');
+      }
+    }
   });
 
   document.addEventListener('keydown', (e) => {

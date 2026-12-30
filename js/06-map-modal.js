@@ -496,7 +496,7 @@ function stopTimelapseTimer() {
    ========================================================================== */
 function startTimers() {
   setInterval(() => {
-    if (state.refreshSeconds <= 0) return;
+    if (document.hidden || state.refreshSeconds <= 0) return;
     state.countdown -= 1;
     if (state.countdown <= 0) {
       state.countdown = state.refreshSeconds;
@@ -506,10 +506,12 @@ function startTimers() {
   }, 1000);
 
   setInterval(() => {
+    if (document.hidden) return;
     fetchAllFeeds(true);
   }, 60000);
 
   setInterval(() => {
+    if (document.hidden) return;
     if (state.cmsSigns.some((s) => s.pages.length > 1)) {
       state.cmsPhaseIndex += 1;
       state.cmsSigns.forEach((sign) => {
