@@ -1,9 +1,9 @@
 {
-  "name": "i80-donner-pass-cameras",
+  "name": "tahoeroads",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Live I-80 Donner Pass (Colfax to Truckee & Kings Beach) traffic cameras, HLS streams, road closures, and CHP Truckee / Caltrans updates.",
+  "description": "TahoeRoads: Live Caltrans traffic cameras, HLS streams, road closures, elevation profiles, and CHP updates for I-80 (Donner Pass / Kings Beach), US-50 (Echo Summit / Heavenly), SR-88 (Carson Pass / Kirkwood), and SR-89 (Luther Pass).",
   "engines": {
     "node": ">=20.0.0"
   },
