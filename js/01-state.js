@@ -163,10 +163,23 @@ function getCorridorConfig(id = state.corridor) {
    Initialization
    ========================================================================== */
 async function init() {
+  // Support deep links from ntfy alerts (?corridor=i80&dir=eb)
+  const params = new URLSearchParams(window.location.search);
+  const paramCorridor = (params.get('corridor') || '').toLowerCase();
+  const paramDir = (params.get('dir') || '').toLowerCase();
+  if (CORRIDORS[paramCorridor]) {
+    state.corridor = paramCorridor;
+  }
+  if (paramDir === 'eb' || paramDir === 'wb') {
+    state.order = paramDir;
+    state.filter = paramDir === 'eb' ? 'east' : 'west';
+  }
+
   applyTheme(state.theme);
   updateTruckToggleUI();
   syncDirectionChrome();
   bindEvents();
+  if (typeof initAlerts === 'function') initAlerts();
   setupElevationResizeObserver();
   await detectHlsProxy();
   await fetchAllFeeds();
@@ -210,6 +223,9 @@ function syncDirectionChrome() {
     const active = btn.dataset.corridor === state.corridor;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-corridor-card]').forEach((card) => {
+    card.classList.toggle('active', card.dataset.corridorCard === state.corridor);
   });
   document.querySelectorAll('[data-order]').forEach((btn) => {
     const active = btn.dataset.order === state.order;

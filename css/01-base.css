@@ -409,21 +409,37 @@ a,
   gap: 0.6rem;
 }
 
+.corridor-tab-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+  overflow: hidden;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.corridor-tab-card.active {
+  border-color: var(--accent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--bg-card)), var(--bg-card));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow-sm);
+}
+
 .corridor-tab {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.68rem;
-  padding: 0.65rem 0.85rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-card);
+  padding: 0.62rem 0.85rem 0.52rem;
+  border: none;
+  background: transparent;
   color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
+  width: 100%;
   min-width: 0;
-  transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
 
 .corridor-tab-top {
@@ -431,10 +447,69 @@ a,
 }
 
 .corridor-tab.active {
-  border-color: var(--accent);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--bg-card)), var(--bg-card));
   color: var(--text);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow-sm);
+}
+
+.route-alert-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.34rem;
+  width: 100%;
+  min-height: 28px;
+  padding: 0.24rem 0.65rem;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-inset) 70%, transparent);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.route-alert-btn.is-on {
+  background: color-mix(in srgb, var(--highway-green) 16%, var(--bg-card));
+  border-top-color: color-mix(in srgb, var(--highway-green) 42%, transparent);
+  color: var(--highway-green);
+}
+
+.route-alert-btn.is-on .bell-svg {
+  fill: currentColor;
+}
+
+.alerts-header-btn {
+  position: relative;
+  gap: 0.35rem;
+  padding: 0 0.65rem;
+}
+
+.alerts-header-btn.has-active-alerts {
+  border-color: color-mix(in srgb, var(--highway-green) 52%, transparent);
+  color: var(--highway-green);
+  background: color-mix(in srgb, var(--highway-green) 12%, var(--bg-card));
+}
+
+.alerts-header-btn.has-active-alerts svg {
+  fill: currentColor;
+}
+
+.alerts-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--highway-green);
+  color: #062814;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .corridor-tab-shield {
@@ -529,11 +604,18 @@ a,
 }
 
 @media (hover: hover) {
-  .corridor-tab:hover {
+  .corridor-tab-card:hover {
     border-color: var(--border-strong);
     background: var(--bg-card-hover);
-    color: var(--text);
     transform: translateY(-1px);
+  }
+  .route-alert-btn:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg-inset));
+  }
+  .route-alert-btn.is-on:hover {
+    background: color-mix(in srgb, var(--highway-green) 24%, var(--bg-card));
+    color: var(--highway-green);
   }
 }
 

@@ -71,6 +71,16 @@
           </select>
         </div>
 
+        <!-- ntfy Road Alerts Setup & Status -->
+        <button id="alertsModalBtn" class="icon-btn alerts-header-btn" type="button" aria-label="Configure road alerts" title="Configure ntfy Road Alerts">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span class="alerts-header-label">Alerts</span>
+          <span id="alertsActiveBadge" class="alerts-count-badge hidden">0</span>
+        </button>
+
         <!-- Theme toggle -->
         <button id="themeToggleBtn" class="icon-btn" type="button" aria-label="Toggle Light/Dark theme" title="Toggle Daylight / Dark Mode">
           <svg id="themeIconSun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -90,36 +100,65 @@
     <div class="command-deck">
       <!-- Top Corridor Switcher: I-80 (Donner Pass), US-50 (Echo Summit), SR-88 (Carson Pass) -->
       <nav class="corridor-nav-bar" aria-label="Sierra Highway Corridors">
-        <button type="button" class="corridor-tab active" data-corridor="i80" aria-pressed="true">
-          <div class="corridor-tab-top">
-            <span class="corridor-tab-shield shield-i80">I-80</span>
-            <span class="corridor-tab-status" id="corridorStatus_i80">…</span>
-          </div>
-          <span class="corridor-tab-text">
-            <span class="corridor-tab-name"><span class="name-full">Donner Pass · Kings Beach</span><span class="name-short">Donner Pass</span></span>
-            <span class="corridor-tab-span">Colfax ↔ Truckee · SR-267 / 89 / 28</span>
-          </span>
-        </button>
-        <button type="button" class="corridor-tab" data-corridor="us50" aria-pressed="false">
-          <div class="corridor-tab-top">
-            <span class="corridor-tab-shield shield-us50">US-50</span>
-            <span class="corridor-tab-status" id="corridorStatus_us50">…</span>
-          </div>
-          <span class="corridor-tab-text">
-            <span class="corridor-tab-name"><span class="name-full">Echo Summit · Heavenly</span><span class="name-short">Echo Summit</span></span>
-            <span class="corridor-tab-span">Placerville ↔ Heavenly · SR-89 ↔ SR-88</span>
-          </span>
-        </button>
-        <button type="button" class="corridor-tab" data-corridor="sr88" aria-pressed="false">
-          <div class="corridor-tab-top">
-            <span class="corridor-tab-shield shield-sr88">SR-88</span>
-            <span class="corridor-tab-status" id="corridorStatus_sr88">…</span>
-          </div>
-          <span class="corridor-tab-text">
-            <span class="corridor-tab-name"><span class="name-full">Carson Pass · Kirkwood</span><span class="name-short">Carson Pass</span></span>
-            <span class="corridor-tab-span">Jackson ↔ Kirkwood · SR-89 ↔ US-50</span>
-          </span>
-        </button>
+        <div class="corridor-tab-card active" data-corridor-card="i80">
+          <button type="button" class="corridor-tab active" data-corridor="i80" aria-pressed="true">
+            <div class="corridor-tab-top">
+              <span class="corridor-tab-shield shield-i80">I-80</span>
+              <span class="corridor-tab-status" id="corridorStatus_i80">…</span>
+            </div>
+            <span class="corridor-tab-text">
+              <span class="corridor-tab-name"><span class="name-full">Donner Pass · Kings Beach</span><span class="name-short">Donner Pass</span></span>
+              <span class="corridor-tab-span">Colfax ↔ Truckee · SR-267 / 89 / 28</span>
+            </span>
+          </button>
+          <button type="button" class="route-alert-btn" data-alert-route="i80" aria-pressed="false" title="Turn ON ntfy alerts for I-80">
+            <svg class="bell-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span class="route-alert-label">Alerts</span>
+          </button>
+        </div>
+
+        <div class="corridor-tab-card" data-corridor-card="us50">
+          <button type="button" class="corridor-tab" data-corridor="us50" aria-pressed="false">
+            <div class="corridor-tab-top">
+              <span class="corridor-tab-shield shield-us50">US-50</span>
+              <span class="corridor-tab-status" id="corridorStatus_us50">…</span>
+            </div>
+            <span class="corridor-tab-text">
+              <span class="corridor-tab-name"><span class="name-full">Echo Summit · Heavenly</span><span class="name-short">Echo Summit</span></span>
+              <span class="corridor-tab-span">Placerville ↔ Heavenly · SR-89 ↔ SR-88</span>
+            </span>
+          </button>
+          <button type="button" class="route-alert-btn" data-alert-route="us50" aria-pressed="false" title="Turn ON ntfy alerts for US-50">
+            <svg class="bell-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span class="route-alert-label">Alerts</span>
+          </button>
+        </div>
+
+        <div class="corridor-tab-card" data-corridor-card="sr88">
+          <button type="button" class="corridor-tab" data-corridor="sr88" aria-pressed="false">
+            <div class="corridor-tab-top">
+              <span class="corridor-tab-shield shield-sr88">SR-88</span>
+              <span class="corridor-tab-status" id="corridorStatus_sr88">…</span>
+            </div>
+            <span class="corridor-tab-text">
+              <span class="corridor-tab-name"><span class="name-full">Carson Pass · Kirkwood</span><span class="name-short">Carson Pass</span></span>
+              <span class="corridor-tab-span">Jackson ↔ Kirkwood · SR-89 ↔ US-50</span>
+            </span>
+          </button>
+          <button type="button" class="route-alert-btn" data-alert-route="sr88" aria-pressed="false" title="Turn ON ntfy alerts for SR-88">
+            <svg class="bell-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span class="route-alert-label">Alerts</span>
+          </button>
+        </div>
       </nav>
 
       <!-- Top Travel Direction Switcher (drives all corridor alerts, connecting legs, updates & camera subset) -->
@@ -449,6 +488,141 @@
     </div>
   </div>
 
+  <!-- ntfy Road Alerts Setup & Per-Route Controls Modal -->
+  <div id="alertsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="alertsModalTitle">
+    <div class="modal-backdrop" id="alertsModalBackdrop"></div>
+    <div class="modal-dialog alerts-dialog">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <div class="modal-title-row">
+            <h2 id="alertsModalTitle">Road Alerts · ntfy Push</h2>
+            <span class="alerts-live-pill">Every 5 min</span>
+          </div>
+          <div class="modal-subtitle mono" id="alertsSaveStatus">Instant alerts for closures, reopenings &amp; chain controls</div>
+        </div>
+        <div class="modal-header-actions">
+          <button id="alertsModalCloseBtn" class="icon-btn modal-close" type="button" title="Close (Esc)" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="alerts-modal-body">
+        <!-- Per-Route On/Off + Direction Controls -->
+        <div class="alerts-section">
+          <div class="alerts-section-head">
+            <span class="eyebrow">ROUTE NOTIFICATIONS</span>
+            <span class="muted small">Passenger cars only · change-only (0 spam)</span>
+          </div>
+          <div class="alert-route-list">
+            <div class="alert-route-row" data-modal-alert-row="i80">
+              <div class="alert-route-info">
+                <span class="corridor-tab-shield shield-i80">I-80</span>
+                <div class="alert-route-text">
+                  <strong>Donner Pass · Kings Beach</strong>
+                  <span>I-80 + SR-267 / SR-89 / SR-28</span>
+                </div>
+              </div>
+              <div class="alert-route-controls">
+                <div class="alert-dir-group" role="group" aria-label="I-80 alert direction">
+                  <button type="button" class="alert-dir-btn active" data-alert-dir-route="i80" data-alert-dir="eb" aria-pressed="true" title="Eastbound (Colfax to Kings Beach)">EB</button>
+                  <button type="button" class="alert-dir-btn" data-alert-dir-route="i80" data-alert-dir="wb" aria-pressed="false" title="Westbound (Kings Beach to Colfax)">WB</button>
+                  <button type="button" class="alert-dir-btn" data-alert-dir-route="i80" data-alert-dir="both" aria-pressed="false" title="Both Eastbound and Westbound">Both</button>
+                </div>
+                <button type="button" class="alert-switch-btn" data-modal-alert-toggle="i80" aria-pressed="false">
+                  <span class="alert-switch-dot"></span>
+                  <span class="alert-switch-text">OFF</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="alert-route-row" data-modal-alert-row="us50">
+              <div class="alert-route-info">
+                <span class="corridor-tab-shield shield-us50">US-50</span>
+                <div class="alert-route-text">
+                  <strong>Echo Summit · Heavenly</strong>
+                  <span>US-50 + SR-89 Luther Pass</span>
+                </div>
+              </div>
+              <div class="alert-route-controls">
+                <div class="alert-dir-group" role="group" aria-label="US-50 alert direction">
+                  <button type="button" class="alert-dir-btn active" data-alert-dir-route="us50" data-alert-dir="eb" aria-pressed="true" title="Eastbound (Placerville to Heavenly)">EB</button>
+                  <button type="button" class="alert-dir-btn" data-alert-dir-route="us50" data-alert-dir="wb" aria-pressed="false" title="Westbound (Heavenly to Placerville)">WB</button>
+                  <button type="button" class="alert-dir-btn" data-alert-dir-route="us50" data-alert-dir="both" aria-pressed="false" title="Both Eastbound and Westbound">Both</button>
+                </div>
+                <button type="button" class="alert-switch-btn" data-modal-alert-toggle="us50" aria-pressed="false">
+                  <span class="alert-switch-dot"></span>
+                  <span class="alert-switch-text">OFF</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="alert-route-row" data-modal-alert-row="sr88">
+              <div class="alert-route-info">
+                <span class="corridor-tab-shield shield-sr88">SR-88</span>
+                <div class="alert-route-text">
+                  <strong>Carson Pass · Kirkwood</strong>
+                  <span>SR-88 + SR-89 Luther Pass</span>
+                </div>
+              </div>
+              <div class="alert-route-controls">
+                <div class="alert-dir-group" role="group" aria-label="SR-88 alert direction">
+                  <button type="button" class="alert-dir-btn active" data-alert-dir-route="sr88" data-alert-dir="eb" aria-pressed="true" title="Eastbound (Jackson to Kirkwood)">EB</button>
+                  <button type="button" class="alert-dir-btn" data-alert-dir-route="sr88" data-alert-dir="wb" aria-pressed="false" title="Westbound (Kirkwood to Jackson)">WB</button>
+                  <button type="button" class="alert-dir-btn" data-alert-dir-route="sr88" data-alert-dir="both" aria-pressed="false" title="Both Eastbound and Westbound">Both</button>
+                </div>
+                <button type="button" class="alert-switch-btn" data-modal-alert-toggle="sr88" aria-pressed="false">
+                  <span class="alert-switch-dot"></span>
+                  <span class="alert-switch-text">OFF</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3-Step ntfy Setup Guide -->
+        <div class="alerts-section ntfy-steps-box">
+          <div class="alerts-section-head">
+            <span class="eyebrow">HOW TO RECEIVE ON YOUR PHONE (FREE · 60 SEC)</span>
+          </div>
+          <ol class="ntfy-steps-list">
+            <li>
+              <strong>Install the free <code>ntfy</code> app</strong> on your phone or iPad:
+              <span class="ntfy-store-links">
+                <a href="https://apps.apple.com/us/app/ntfy/id1625396347" target="_blank" rel="noopener noreferrer">App Store (iOS/iPad) ↗</a>
+                <span>·</span>
+                <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener noreferrer">Google Play (Pixel/Android) ↗</a>
+                <span>·</span>
+                <a id="ntfyWebLink" href="https://ntfy.sh" target="_blank" rel="noopener noreferrer">Web ↗</a>
+              </span>
+            </li>
+            <li>
+              Open <strong>ntfy</strong>, tap <strong>+</strong>, and subscribe to your private topic:
+              <code id="ntfyTopicInline" class="ntfy-topic-pill">tahoeroads-…</code>
+            </li>
+            <li>
+              Tap <strong>Send Test Alert</strong> below to verify your phone chimes right away!
+            </li>
+          </ol>
+
+          <div class="ntfy-topic-editor">
+            <label for="ntfyTopicInput" class="small muted">Your private ntfy topic (use the same topic on phone, iPad &amp; laptop to sync toggles):</label>
+            <div class="ntfy-topic-row">
+              <input id="ntfyTopicInput" type="text" spellcheck="false" autocomplete="off" placeholder="tahoeroads-xxxxxxxxxx" />
+              <button id="ntfyCopyBtn" type="button" class="icon-btn">Copy</button>
+              <button id="ntfySaveTopicBtn" type="button" class="icon-btn">Sync</button>
+            </div>
+            <div class="ntfy-action-bar">
+              <button id="ntfyTestBtn" type="button" class="btn-primary-sm">Send Test Alert</button>
+              <span class="small muted">Triggers on: Road Closed (Urgent), Road Reopened, Chain Control changes (R-1/R-2/R-3/Lifted), &amp; Alt Leg closures.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Toast Feedback -->
+  <div id="alertToast" class="alert-toast hidden" role="status" aria-live="polite"></div>
+
   <!-- Libraries -->
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
@@ -459,5 +633,6 @@
   <script src="js/04-updates-elev.js" defer></script>
   <script src="js/05-cameras.js" defer></script>
   <script src="js/06-map-modal.js" defer></script>
+  <script src="js/07-alerts.js" defer></script>
 </body>
 </html>
