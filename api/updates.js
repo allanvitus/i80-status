@@ -16,7 +16,7 @@ const USER_AGENT =
 const CHP_XML_URL = 'https://media.chp.ca.gov/sa_xml/sa.xml';
 
 const I80_KEYWORD_RE =
-  /\b(i-?80|hwy\s*80|\b80\s*(eb|wb)\b|sr-?267|sr-?28|267|colfax|gold\s*run|alta|baxter|drum|whitmore|blue\s*canyon|emigrant|nyack|yuba\s*gap|cisco|kingvale|soda\s*springs|donner|castle\s*peak|truckee|northstar|brockway|kings\s*beach|tahoe\s*city|dollar\s*hill|olympic\s*valley|applegate)\b/i;
+  /\b(i-?80|hwy\s*80|\b80\s*(eb|wb)\b|sr-?267|hwy\s*267|\b267\s+(kings|northstar|truckee|brockway|nb|sb|eb|wb)\b|sr-?28|colfax|gold\s*run|alta|baxter|drum|whitmore|blue\s*canyon|emigrant|nyack|yuba\s*gap|cisco|kingvale|soda\s*springs|donner|castle\s*peak|truckee|northstar|brockway|kings\s*beach|tahoe\s*city|dollar\s*hill|olympic\s*valley|applegate)\b/i;
 
 const US50_KEYWORD_RE =
   /\b(us-?\s*50|hwy\s*50|\b50\s*(eb|wb|e|w)\b|\b(eb|wb)\s*50\b|\b50\s*r[123]\b|placerville|camino|pollock\s*pines|sly\s*park|fresh\s*pond|riverton|ice\s*house|kyburz|sand\s*fl?t|fred'?s\s*place|wright'?s\s*lake|strawberry|twin\s*bridges|sierra[\s-]at[\s-]tahoe|echo\s*summit|meyers|pioneer\s*tr|south\s*lake|heavenly|ski\s*run|stateline|sawmill|christmas\s*valley|luther\s*pass)\b/i;
