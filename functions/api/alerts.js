@@ -1,14 +1,15 @@
 /**
  * Cloudflare Pages Function: /api/alerts
- * Manages per-route ntfy notification preferences in Cloudflare KV (ALERTS_KV)
- * and sends on-demand test notifications via ntfy.sh.
+ * Manages per-device Native Web Push subscriptions & per-route toggles in Cloudflare KV (ALERTS_KV)
+ * and sends encrypted RFC 8291 test push notifications directly via Google FCM / Apple APNs.
  */
 
-const TOPIC_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+import { sendWebPush, hashSubscriptionEndpoint } from './_webpush.js';
+
 const VALID_CORRIDORS = ['i80', 'us50', 'sr88'];
 const VALID_DIRS = new Set(['eb', 'wb', 'both']);
 const SITE_URL = 'https://tahoeroads.pages.dev';
-const TTL_90_DAYS = 60 * 60 * 24 * 90;
+const TTL_180_DAYS = 60 * 60 * 24 * 180;
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -46,6 +47,16 @@ function sanitizeRoutes(rawRoutes) {
   return clean;
 }
 
+function validateSubscription(sub) {
+  if (!sub || typeof sub !== 'object') return null;
+  const endpoint = String(sub.endpoint || '').trim();
+  const p256dh = String(sub.keys?.p256dh || '').trim();
+  const auth = String(sub.keys?.auth || '').trim();
+  if (!endpoint.startsWith('https://') || endpoint.length > 2048) return null;
+  if (p256dh.length < 40 || auth.length < 16) return null;
+  return { endpoint, keys: { p256dh, auth } };
+}
+
 export async function onRequestOptions() {
   return new Response(null, {
     status: 204,
@@ -60,23 +71,20 @@ export async function onRequestOptions() {
 export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
-  const topic = (url.searchParams.get('topic') || '').trim();
+  const id = (url.searchParams.get('id') || '').trim();
 
-  if (!TOPIC_RE.test(topic)) {
-    return jsonResponse({ ok: false, error: 'Invalid topic (use 8-64 letters, numbers, dashes, or underscores).' }, 400);
-  }
-  if (!env.ALERTS_KV) {
-    return jsonResponse({ ok: false, error: 'ALERTS_KV binding is not configured.' }, 500);
+  if (!env.ALERTS_KV || !env.VAPID_PUBLIC_KEY) {
+    return jsonResponse({ ok: false, error: 'Web Push configuration is missing on server.' }, 500);
   }
 
   const [saved, snapshot] = await Promise.all([
-    env.ALERTS_KV.get(`sub:${topic}`, 'json'),
+    /^[a-f0-9]{16,64}$/i.test(id) ? env.ALERTS_KV.get(`push:${id}`, 'json') : Promise.resolve(null),
     env.ALERTS_KV.get('state:corridors', 'json'),
   ]);
 
   return jsonResponse({
     ok: true,
-    topic,
+    vapidPublicKey: env.VAPID_PUBLIC_KEY,
     exists: Boolean(saved),
     routes: saved ? sanitizeRoutes(saved.routes) : defaultRoutes(),
     updatedAt: saved?.updatedAt || null,
@@ -86,8 +94,8 @@ export async function onRequestGet(context) {
 
 export async function onRequestPost(context) {
   const { request, env } = context;
-  if (!env.ALERTS_KV) {
-    return jsonResponse({ ok: false, error: 'ALERTS_KV binding is not configured.' }, 500);
+  if (!env.ALERTS_KV || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_JWK) {
+    return jsonResponse({ ok: false, error: 'Web Push server secrets are not configured.' }, 500);
   }
 
   let body;
@@ -97,84 +105,98 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: false, error: 'Invalid JSON request body.' }, 400);
   }
 
-  const topic = String(body?.topic || '').trim();
-  if (!TOPIC_RE.test(topic)) {
-    return jsonResponse({ ok: false, error: 'Topic must be 8-64 characters (letters, numbers, - or _).' }, 400);
+  const subscription = validateSubscription(body?.subscription);
+  if (!subscription) {
+    return jsonResponse({ ok: false, error: 'Missing or invalid browser push subscription.' }, 400);
   }
 
+  const subId = await hashSubscriptionEndpoint(subscription.endpoint);
+  const kvKey = `push:${subId}`;
   const action = String(body?.action || 'save');
-  let routesToReturn = null;
 
-  if (body?.routes) {
-    const cleanRoutes = sanitizeRoutes(body.routes);
-    const record = {
-      topic,
-      routes: cleanRoutes,
-      updatedAt: new Date().toISOString(),
-    };
-    await env.ALERTS_KV.put(`sub:${topic}`, JSON.stringify(record), {
-      expirationTtl: TTL_90_DAYS,
-    });
-    routesToReturn = cleanRoutes;
-  }
+  const existing = await env.ALERTS_KV.get(kvKey, 'json');
+  const cleanRoutes = body?.routes
+    ? sanitizeRoutes(body.routes)
+    : existing?.routes
+      ? sanitizeRoutes(existing.routes)
+      : defaultRoutes();
+
+  const record = {
+    id: subId,
+    subscription,
+    routes: cleanRoutes,
+    updatedAt: new Date().toISOString(),
+  };
+
+  await env.ALERTS_KV.put(kvKey, JSON.stringify(record), {
+    expirationTtl: TTL_180_DAYS,
+  });
 
   if (action === 'test') {
     const activeCorridor = VALID_CORRIDORS.includes(body?.corridor) ? body.corridor : 'i80';
     const activeDir = body?.dir === 'wb' ? 'wb' : 'eb';
-    const routes = routesToReturn || (await env.ALERTS_KV.get(`sub:${topic}`, 'json'))?.routes || defaultRoutes();
 
     const enabledLabels = VALID_CORRIDORS
-      .filter((id) => routes[id]?.enabled)
+      .filter((id) => cleanRoutes[id]?.enabled)
       .map((id) => {
-        const d = routes[id].dir === 'eb' ? 'Eastbound' : routes[id].dir === 'wb' ? 'Westbound' : 'Both Ways';
-        return `${id.toUpperCase().replace('I80', 'I-80').replace('US50', 'US-50').replace('SR88', 'SR-88')} (${d})`;
+        const d = cleanRoutes[id].dir === 'eb' ? 'Eastbound' : cleanRoutes[id].dir === 'wb' ? 'Westbound' : 'Both Ways';
+        return `${id === 'i80' ? 'I-80' : id === 'us50' ? 'US-50' : 'SR-88'} (${d})`;
       });
 
-    const liveNote = String(body?.summaryText || '').trim().slice(0, 260);
+    const liveNote = String(body?.summaryText || '').trim().slice(0, 220);
     const watchingLine = enabledLabels.length > 0
       ? `Watching: ${enabledLabels.join(', ')}`
-      : 'Tip: Toggle any route bell ON to receive live 5-min road & chain alerts.';
+      : 'Toggle any route bell ON to get 5-min road & chain alerts.';
 
     const clickUrl = `${SITE_URL}/?corridor=${activeCorridor}&dir=${activeDir}`;
-    const msgLines = [
-      'Your TahoeRoads ntfy alerts are connected!',
+    const bodyText = [
       liveNote ? `Current view: ${liveNote}` : '',
       watchingLine,
-      'Checks Caltrans every 5 min for closures, reopenings & chain control changes.',
-    ].filter(Boolean);
+      'Checking Caltrans every 5 min for closures, reopenings & chain changes.',
+    ].filter(Boolean).join('\n');
 
     try {
-      const ntfyRes = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
-        method: 'POST',
-        headers: {
-          Title: 'TahoeRoads Alerts Connected',
-          Priority: '3',
-          Tags: 'bell,car,mountain',
-          Click: clickUrl,
-          Actions: `view, Open TahoeRoads, ${clickUrl}`,
+      const pushRes = await sendWebPush(
+        subscription,
+        {
+          title: 'TahoeRoads Alerts Active',
+          body: bodyText,
+          url: clickUrl,
+          tag: 'tahoeroads-test',
+          urgent: false,
         },
-        body: msgLines.join('\n'),
-      });
-      if (!ntfyRes.ok) {
-        return jsonResponse({ ok: false, error: `ntfy.sh returned HTTP ${ntfyRes.status}` }, 502);
+        {
+          publicKey: env.VAPID_PUBLIC_KEY,
+          privateJwk: env.VAPID_PRIVATE_JWK,
+          subject: env.VAPID_SUBJECT || 'mailto:alerts@tahoeroads.pages.dev',
+        },
+        { urgency: 'high', ttl: 300 }
+      );
+
+      if (pushRes.gone) {
+        await env.ALERTS_KV.delete(kvKey);
+        return jsonResponse({ ok: false, gone: true, error: 'Push subscription expired — please tap Alerts again to re-subscribe.' }, 410);
+      }
+      if (!pushRes.ok) {
+        return jsonResponse({ ok: false, error: `Push service returned HTTP ${pushRes.status}${pushRes.text ? `: ${pushRes.text}` : ''}` }, 502);
       }
     } catch (err) {
-      return jsonResponse({ ok: false, error: `Failed to reach ntfy.sh: ${String(err)}` }, 502);
+      return jsonResponse({ ok: false, error: `Failed to send Web Push: ${String(err)}` }, 502);
     }
 
     return jsonResponse({
       ok: true,
       tested: true,
-      topic,
-      routes: sanitizeRoutes(routes),
+      id: subId,
+      routes: cleanRoutes,
     });
   }
 
   return jsonResponse({
     ok: true,
     saved: true,
-    topic,
-    routes: routesToReturn || defaultRoutes(),
-    updatedAt: new Date().toISOString(),
+    id: subId,
+    routes: cleanRoutes,
+    updatedAt: record.updatedAt,
   });
 }

@@ -1634,6 +1634,32 @@ kbd {
   color: var(--amber);
 }
 
+.push-callout {
+  padding: 0.78rem 0.92rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  font-size: 0.82rem;
+  line-height: 1.42;
+}
+
+.push-callout p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.push-callout-ios {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-inset));
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+}
+
+.push-callout-warn {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+}
+
 @media (max-width: 640px) {
   .alerts-modal-body {
     padding: 0.85rem;
