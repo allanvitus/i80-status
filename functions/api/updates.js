@@ -30,7 +30,15 @@ const OUT_GLOBAL_RE =
   /\b(bay\s*bridge|san\s*francisco|solano|shasta|mccloud|siskiyou|plumas|sattley|sierraville|woodland|north\s*sac|south\s*sac|west\s*sac|east\s*sac|norwood|madison|causeway|richards\s*blvd|mather\s*field|sunrise\s*blvd|zinfandel|harbor\s*blvd|26th\s*st|sr-?4\b|big\s*trees|mt\s*reba|arnold|monitor\s*pass|emerald\s*bay|bliss\s*state|bliss\s*park|ebrights|marysville|sr-?20|sr-?99|i-?5\b)\b/i;
 
 const TRUCK_ONLY_RE =
-  /\b(tractor-semitrailer|semi'?s|big\s*rig|double\s*trailer|commercial\s*(veh|truck)|trucks?\s*(being\s*turned|screened|(?:at\s+)?maximum|max|prohibited|brake\s*check|to\s*be\s*turned)|permit\s*loads?)\b/i;
+  /\b(tractor[/\s-]semi(?:trailer)?|semi'?s|big\s*rig|double\s*trailer|commercial\s*(veh|truck)|(?:still\s+)?holding\s+trucks\b|trucks?\s*(being\s*turned|screened|(?:at\s+)?maximum|max|prohibited|brake\s*check|to\s*be\s*turned)|permit\s*loads?)\b/i;
+
+function isTruckOnlyUpdate(text) {
+  const s = String(text || '');
+  if (!TRUCK_ONLY_RE.test(s)) return false;
+  // Keep updates that explicitly announce passenger / all-other-vehicle release
+  if (/\b(all\s+other\s+veh|passenger|rel(?:eased)?\s+for\s+all\s+other)\b/i.test(s)) return false;
+  return true;
+}
 
 function unquote(str) {
   return String(str || '')
@@ -183,7 +191,7 @@ async function fetchChpAllCorridors() {
               sourceLabel: meta.sourceLabel,
               handle: meta.handle,
               category: /closed|closure|holding\s*traf/i.test(`${logType} ${d.text}`) ? 'closure' : 'chains',
-              isTruckOnly: TRUCK_ONLY_RE.test(d.text),
+              isTruckOnly: isTruckOnlyUpdate(d.text),
               title: `${logType.replace(/^[^-]+-/, '')} · ${area || dispId}`,
               text: d.text,
               timestamp: d.time || logTime,
@@ -233,7 +241,7 @@ async function fetchChpAllCorridors() {
           sourceLabel: meta.sourceLabel,
           handle: meta.handle,
           category: /closure/i.test(logType) ? 'closure' : /collision|spinout|hazard|slide/i.test(logType) ? 'incident' : 'snow',
-          isTruckOnly: TRUCK_ONLY_RE.test(summaryText),
+          isTruckOnly: isTruckOnlyUpdate(summaryText),
           title: cleanType,
           text: summaryText,
           timestamp: latestTime,
@@ -290,7 +298,7 @@ async function fetchXApiUpdates(token) {
         sourceLabel: `${user?.name || username} (X)`,
         handle: `@${username}`,
         category: /closed|closure/i.test(text) ? 'closure' : /chain|r-?1|r-?2|r-?3/i.test(text) ? 'chains' : 'social',
-        isTruckOnly: TRUCK_ONLY_RE.test(text),
+        isTruckOnly: isTruckOnlyUpdate(text),
         title: `@${username}`,
         text,
         timestamp: tw.created_at,
