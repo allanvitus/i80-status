@@ -330,9 +330,21 @@ function renderElevationProfile() {
     `;
   }
 
-  // Road closure bands + bold crimson clipped curve overlay + CLOSED pill (active direction on primary highway)
+  // Road closure bands + bold crimson clipped curve overlay + smart-positioned CLOSED pills (drawn on top)
+  const sampleCurveYAtX = (targetX) => {
+    for (let i = 1; i < spinePts.length; i++) {
+      const a = spinePts[i - 1];
+      const b = spinePts[i];
+      if (targetX >= a.x && targetX <= b.x && b.x > a.x) {
+        const t = (targetX - a.x) / (b.x - a.x);
+        return a.y + t * (b.y - a.y);
+      }
+    }
+    return spinePts[spinePts.length - 1].y;
+  };
   const closureSpans = getMainClosureSpans();
   const closureClipRects = [];
+  const closurePillItems = [];
   const closureBandsSvg = closureSpans
     .map((sp) => {
       const x1 = xForMP(Math.max(minMP, sp.minMP));
@@ -342,15 +354,22 @@ function renderElevationProfile() {
       const midX = leftX + widthX / 2;
       closureClipRects.push(`<rect x="${leftX.toFixed(1)}" y="0" width="${widthX.toFixed(1)}" height="${H}" />`);
       const pillW = 46;
+      const pillH = 15;
       const pillX = Math.max(padL + 2, Math.min(W - padR - pillW - 2, midX - pillW / 2));
+      const curveY = sampleCurveYAtX(pillX + pillW / 2);
+      // Place CLOSED pill below high mountain curves (zero line/dot overlap) and above low foothill curves
+      const pillY = curveY < padT + plotH * 0.55 ? baseY - pillH - 10 : padT + 3;
+      closurePillItems.push(`
+        <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="${pillH}" rx="4" fill="#dc2626" stroke="rgba(15,23,42,0.45)" stroke-width="1" />
+        <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 10.5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700">CLOSED</text>
+      `);
       return `
         <rect x="${leftX.toFixed(1)}" y="${padT}" width="${widthX.toFixed(1)}" height="${plotH}" fill="url(#closureBandGrad)" rx="4" />
         <rect x="${leftX.toFixed(1)}" y="${baseY - 6}" width="${widthX.toFixed(1)}" height="6" fill="#ef4444" rx="2" />
-        <rect x="${pillX.toFixed(1)}" y="${(padT + 3).toFixed(1)}" width="${pillW}" height="15" rx="4" fill="#dc2626" />
-        <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(padT + 13.5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700">CLOSED</text>
       `;
     })
     .join('');
+  const closurePillsSvg = closurePillItems.join('');
   const closureClipDef = closureClipRects.length > 0
     ? `<clipPath id="elevClosureClip">${closureClipRects.join('')}</clipPath>`
     : '';
@@ -368,30 +387,31 @@ function renderElevationProfile() {
     })
     .join('');
 
-  // Priority-based non-overlapping landmark labels (zero collisions on Pixel 9/10, iPhone, iPad, or Desktop)
-  const minGap = isNarrow ? 58 : W < 820 ? 68 : 78;
-  const placedXs = [];
+  // Priority-based bounding-box non-overlapping landmark labels (zero collisions on Pixel 9/10, iPhone, iPad, or Desktop)
+  const labelPad = isNarrow ? 10 : 12;
+  const placedBoxes = [];
   const rawLandmarks = (cfg.landmarks || []).map((lm) => {
     const rawX = xForMP(lm.mp);
     const x = Math.max(padL + 2, Math.min(W - padR - 2, rawX));
     const text = isNarrow ? (lm.shortLabel || lm.label) : lm.label;
-    return { ...lm, x, text, priority: lm.priority || 2 };
+    const anchor = x < padL + 36 ? 'start' : x > W - padR - 36 ? 'end' : 'middle';
+    const estW = Math.max(24, text.length * 6.4);
+    const left = anchor === 'start' ? x : anchor === 'end' ? x - estW : x - estW / 2;
+    const right = left + estW;
+    return { ...lm, x, text, anchor, left, right, priority: lm.priority || 2 };
   });
   const prioritized = [...rawLandmarks].sort((a, b) => a.priority - b.priority || a.x - b.x);
   const keptLandmarks = [];
   prioritized.forEach((lm) => {
-    if (placedXs.every((px) => Math.abs(lm.x - px) >= minGap)) {
-      placedXs.push(lm.x);
+    if (placedBoxes.every((b) => lm.right + labelPad <= b.left || lm.left >= b.right + labelPad)) {
+      placedBoxes.push({ left: lm.left, right: lm.right });
       keptLandmarks.push(lm);
     }
   });
   keptLandmarks.sort((a, b) => a.x - b.x);
 
   const landmarksSvg = keptLandmarks
-    .map((lm) => {
-      const anchor = lm.x < padL + 36 ? 'start' : lm.x > W - padR - 36 ? 'end' : 'middle';
-      return `<text x="${lm.x.toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" class="elev-place-label">${escapeHtml(lm.text)}</text>`;
-    })
+    .map((lm) => `<text x="${lm.x.toFixed(1)}" y="${H - 8}" text-anchor="${lm.anchor}" class="elev-place-label">${escapeHtml(lm.text)}</text>`)
     .join('');
 
   const camPinPts = [...cams]
@@ -449,6 +469,7 @@ function renderElevationProfile() {
     ${connDotsSvg}
     ${landmarksSvg}
     ${pinsSvg}
+    ${closurePillsSvg}
   `;
 
   svg.querySelectorAll('.elev-pin-group').forEach((g) => {
