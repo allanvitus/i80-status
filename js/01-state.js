@@ -20,6 +20,7 @@ const state = {
   updatesTab: 'all',     // 'all' | 'chp' | 'caltrans'
   roadClosures: [],
   routeLegStatus: [],
+  connectorLegStatus: [],
   cmsSigns: [],
   showTruckInfo: localStorage.getItem('i80_show_trucks') === 'true',
   closureBannerExpanded: false,
@@ -86,6 +87,7 @@ const dom = {
   themeIconMoon: document.getElementById('themeIconMoon'),
   closureAlertBanner: document.getElementById('closureAlertBanner'),
   routeLegCards: document.getElementById('routeLegCards'),
+  connectorStatusBar: document.getElementById('connectorStatusBar'),
   truckToggleBtn: document.getElementById('truckToggleBtn'),
   truckToggleLabel: document.getElementById('truckToggleLabel'),
   elevationChartWrap: document.getElementById('elevationChartWrap'),
@@ -313,7 +315,7 @@ function syncActiveCorridorSlice() {
 function setCorridor(corridorId) {
   if (!CORRIDORS[corridorId]) return;
   state.corridor = corridorId;
-  state.filter = state.order === 'eb' ? 'east' : 'west';
+  state.filter = corridorId === 'sr88' ? 'all' : (state.order === 'eb' ? 'east' : 'west');
   state.search = '';
   state.closureBannerExpanded = false;
   state.updatesExpanded = false;
@@ -335,7 +337,7 @@ function setCorridor(corridorId) {
 
 function setTravelDirection(order) {
   state.order = order === 'wb' ? 'wb' : 'eb';
-  state.filter = state.order === 'eb' ? 'east' : 'west';
+  state.filter = state.corridor === 'sr88' ? 'all' : (state.order === 'eb' ? 'east' : 'west');
   state.closureBannerExpanded = false;
   state.updatesExpanded = false;
   state.userPickedConditionsTab = false;

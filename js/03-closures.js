@@ -81,9 +81,12 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
   const lcsList = state.lcsByCorridor[corridorId] || [];
   const closures = [];
 
-  const allDirCC = [...ccBucket.main, ...ccBucket.conn].filter((cc) =>
-    matchesTravelDirection(cc.route, cc.direction, order, corridorId)
-  );
+  const allDirCC = [...ccBucket.main, ...ccBucket.conn].filter((cc) => {
+    if (matchesTravelDirection(cc.route, cc.direction, order, corridorId)) return true;
+    // SR-88 east of Pine Grove is a 2-lane undivided highway; a ROAD CLOSED checkpoint closes both directions
+    if (corridorId === 'sr88' && cc.route === 'SR-88' && cc.isClosed && cc.milepost >= 60 && cc.milepost <= 96.5) return true;
+    return false;
+  });
 
   // 1. Add RC / ROAD CLOSED checkpoints from Caltrans CC for active direction
   allDirCC
@@ -184,19 +187,36 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
     (rOrder[a.route] || 9) - (rOrder[b.route] || 9)
   );
 
+  // Separate connector closures/legs for US-50 (to Kirkwood) & SR-88 (to Heavenly)
+  // so the main corridor status, banner & elevation profile stay strictly focused on the destination!
+  const isMainCorridorClosure = (c) => {
+    if (corridorId === 'i80') return true;
+    if (corridorId === 'us50') return c.route === 'US-50';
+    if (corridorId === 'sr88') {
+      if (c.route !== 'SR-88') return false;
+      const mp = c.beginMP || c.milepost || 0;
+      if (mp > 96.5) return false;
+      if (mp === 0 && /carson\s*pass|caples|red\s*lake|picketts|east\s+jct\s+of\s+sr\s*89/i.test(`${c.title} ${c.detail}`)) return false;
+      return true;
+    }
+    return true;
+  };
+  const mainClosures = closures.filter(isMainCorridorClosure);
+  const connectorClosures = closures.filter((c) => !isMainCorridorClosure(c));
+
   // Helper to filter CCs by direction + optional milepost window
-  const dirCC = (list, routeFilter, mpMin = -Infinity, mpMax = Infinity) =>
+  const dirCC = (list, routeFilter, mpMin = -Infinity, mpMax = Infinity, anyDir = false) =>
     list.filter(
       (c) =>
         (!routeFilter || c.route === routeFilter) &&
-        matchesTravelDirection(c.route, c.direction, order, corridorId) &&
+        (anyDir || matchesTravelDirection(c.route, c.direction, order, corridorId)) &&
         c.milepost >= mpMin &&
         c.milepost <= mpMax
     );
 
   // Helper to match closures to a specific leg (route + optional MP/keyword window)
-  const closuresForLeg = (leg) =>
-    closures.filter((c) => {
+  const closuresForLeg = (leg, sourceList = closures) =>
+    sourceList.filter((c) => {
       if (c.route !== leg.route) return false;
       if (leg.mpMin === undefined && leg.mpMax === undefined) return true;
       const mp = c.beginMP || c.milepost || 0;
@@ -206,6 +226,7 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
     });
 
   let rawLegs = [];
+  let rawConnectorLegs = [];
   if (corridorId === 'i80') {
     rawLegs = isEB
       ? [
@@ -223,35 +244,39 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
   } else if (corridorId === 'us50') {
     rawLegs = isEB
       ? [
-          { route: 'US-50', displayRoute: 'US-50 EB (West)', span: 'Placerville → Pollock Pines → Kyburz → Echo Summit', clearDetail: 'Eastbound clear climbing to Echo Summit (7,377 ft)', mpMin: 44, mpMax: 96, matchRe: /placerville|camino|pollock|sly park|riverton|kyburz|fred|wright|strawberry|twin bridges|sierra|echo/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 96) },
-          { route: 'US-50', displayRoute: 'US-50 EB (Tahoe)', span: 'Echo Summit → Meyers (SR-89) → Ski Run / Heavenly', clearDetail: 'Eastbound clear into South Lake Tahoe & Heavenly', mpMin: 95, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 95, 110) },
-          { route: 'SR-89', displayRoute: 'SR-89 SB (Luther)', span: 'Meyers (US-50) → Luther Pass (7,740\') → Picketts Jct', clearDetail: 'Southbound clear over Luther Pass to SR-88', ccs: dirCC(ccBucket.conn, 'SR-89') },
-          { route: 'SR-88', displayRoute: 'SR-88 WB (To 88)', span: 'Picketts Jct → Carson Pass (8,573\') → Kirkwood', clearDetail: 'Westbound connector open over Carson Pass to Kirkwood', ccs: dirCC(ccBucket.conn, 'SR-88') }
+          { route: 'US-50', displayRoute: 'US-50 EB (Foothills)', span: 'Placerville → Pollock Pines → Riverton', clearDetail: 'Eastbound clear through foothills', mpMin: 44, mpMax: 68, matchRe: /placerville|camino|pollock|sly park|fresh pond|riverton/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 68) },
+          { route: 'US-50', displayRoute: 'US-50 EB (Sierra)', span: 'Kyburz → Strawberry → Twin Bridges', clearDetail: 'Eastbound clear climbing to Echo Summit', mpMin: 68.1, mpMax: 90, matchRe: /kyburz|sand flat|fred|wright|strawberry|twin bridges|sierra/i, ccs: dirCC(ccBucket.main, 'US-50', 68.1, 90) },
+          { route: 'US-50', displayRoute: 'US-50 EB (Summit)', span: 'Echo Summit (7,377\') → Meyers → Heavenly', clearDetail: 'Eastbound clear over Echo Summit into Heavenly', mpMin: 90.1, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 90.1, 110) }
         ]
       : [
-          { route: 'SR-88', displayRoute: 'SR-88 EB (From 88)', span: 'Kirkwood → Carson Pass (8,573\') → Picketts Jct', clearDetail: 'Eastbound connector open from Kirkwood to SR-89', ccs: dirCC(ccBucket.conn, 'SR-88') },
-          { route: 'SR-89', displayRoute: 'SR-89 NB (Luther)', span: 'Picketts Jct (SR-88) → Luther Pass → Meyers (US-50)', clearDetail: 'Northbound clear over Luther Pass to US-50 / Heavenly', ccs: dirCC(ccBucket.conn, 'SR-89') },
-          { route: 'US-50', displayRoute: 'US-50 WB (Tahoe)', span: 'Heavenly / Ski Run → Meyers → Echo Summit', clearDetail: 'Westbound clear leaving South Lake Tahoe', mpMin: 95, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 95, 110) },
-          { route: 'US-50', displayRoute: 'US-50 WB (West)', span: 'Echo Summit → Twin Bridges → Kyburz → Placerville', clearDetail: 'Westbound clear descending to Placerville', mpMin: 44, mpMax: 96, matchRe: /placerville|camino|pollock|sly park|riverton|kyburz|fred|wright|strawberry|twin bridges|sierra|echo/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 96) }
+          { route: 'US-50', displayRoute: 'US-50 WB (Summit)', span: 'Heavenly → Meyers → Echo Summit (7,377\')', clearDetail: 'Westbound clear leaving Heavenly over Echo Summit', mpMin: 90.1, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 90.1, 110) },
+          { route: 'US-50', displayRoute: 'US-50 WB (Sierra)', span: 'Twin Bridges → Strawberry → Kyburz', clearDetail: 'Westbound clear descending Sierra grade', mpMin: 68.1, mpMax: 90, matchRe: /kyburz|sand flat|fred|wright|strawberry|twin bridges|sierra/i, ccs: dirCC(ccBucket.main, 'US-50', 68.1, 90) },
+          { route: 'US-50', displayRoute: 'US-50 WB (Foothills)', span: 'Riverton → Pollock Pines → Placerville', clearDetail: 'Westbound clear to Placerville', mpMin: 44, mpMax: 68, matchRe: /placerville|camino|pollock|sly park|fresh pond|riverton/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 68) }
         ];
+    rawConnectorLegs = [
+      { route: 'SR-89', displayRoute: 'SR-89 Luther Pass', span: 'Meyers (US-50) ↔ Picketts Jct', clearDetail: 'Open over Luther Pass (7,740\')', ccs: dirCC(ccBucket.conn, 'SR-89', -Infinity, Infinity, true) },
+      { route: 'SR-88', displayRoute: 'SR-88 Carson Pass', span: 'Picketts Jct ↔ Kirkwood', clearDetail: 'Open over Carson Pass (8,573\') to Kirkwood', mpMin: 96.6, mpMax: 116, matchRe: /carson\s*pass|caples|red lake|pickett|hope/i, ccs: dirCC(ccBucket.conn, 'SR-88', 96.6, 116, true) }
+    ];
   } else if (corridorId === 'sr88') {
     rawLegs = isEB
       ? [
-          { route: 'SR-88', displayRoute: 'SR-88 EB (Lower)', span: 'Jackson → Pine Grove → Dew Drop → Peddler Hill', clearDetail: 'Eastbound clear climbing to Peddler Hill (7,200 ft)', mpMin: 40, mpMax: 85, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook|ham|lumber|peddler|iron/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 85) },
-          { route: 'SR-88', displayRoute: 'SR-88 EB (Spur)', span: 'Silver Lake → Carson Spur → Kirkwood (7,800\')', clearDetail: 'Eastbound clear across Carson Spur to Kirkwood', mpMin: 85.1, mpMax: 96.5, matchRe: /silver lake|martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 85.1, 96.5) },
-          { route: 'SR-88', displayRoute: 'SR-88 EB (Pass)', span: 'Kirkwood → Carson Pass (8,573\') → Picketts Jct', clearDetail: 'Eastbound clear over Carson Pass to SR-89', mpMin: 96.6, mpMax: 116, matchRe: /carson\s*pass|caples|red lake|pickett|hope/i, ccs: dirCC(ccBucket.main, 'SR-88', 96.6, 116) },
-          { route: 'SR-89', displayRoute: 'SR-89 NB (To 50)', span: 'Picketts Jct → Luther Pass (7,740\') → Meyers / Heavenly', clearDetail: 'Northbound clear over Luther Pass to US-50 / Heavenly', ccs: dirCC(ccBucket.conn, 'SR-89') }
+          { route: 'SR-88', displayRoute: 'SR-88 EB (Foothills)', span: 'Jackson → Pine Grove → Dew Drop', clearDetail: 'Eastbound clear climbing to Dew Drop', mpMin: 40, mpMax: 68, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 68) },
+          { route: 'SR-88', displayRoute: 'SR-88 EB (Peddler Hill)', span: 'Ham\'s Station → Peddler Hill (7,200\') → Silver Lake', clearDetail: 'Eastbound clear over Peddler Hill', mpMin: 68.1, mpMax: 90.9, matchRe: /ham|lumber|peddler|iron|silver lake/i, ccs: dirCC(ccBucket.main, 'SR-88', 68.1, 90.9) },
+          { route: 'SR-88', displayRoute: 'SR-88 EB (Carson Spur)', span: 'Silver Lake → Carson Spur (7,990\') → Kirkwood', clearDetail: 'Eastbound clear across Carson Spur into Kirkwood', mpMin: 91.0, mpMax: 96.5, matchRe: /martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 91.0, 96.5) }
         ]
       : [
-          { route: 'SR-89', displayRoute: 'SR-89 SB (From 50)', span: 'Heavenly / Meyers → Luther Pass (7,740\') → Picketts Jct', clearDetail: 'Southbound clear over Luther Pass to SR-88', ccs: dirCC(ccBucket.conn, 'SR-89') },
-          { route: 'SR-88', displayRoute: 'SR-88 WB (Pass)', span: 'Picketts Jct → Carson Pass (8,573\') → Kirkwood', clearDetail: 'Westbound clear over Carson Pass to Kirkwood', mpMin: 96.6, mpMax: 116, matchRe: /carson\s*pass|caples|red lake|pickett|hope/i, ccs: dirCC(ccBucket.main, 'SR-88', 96.6, 116) },
-          { route: 'SR-88', displayRoute: 'SR-88 WB (Spur)', span: 'Kirkwood → Carson Spur → Silver Lake', clearDetail: 'Westbound clear across Carson Spur', mpMin: 85.1, mpMax: 96.5, matchRe: /silver lake|martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 85.1, 96.5) },
-          { route: 'SR-88', displayRoute: 'SR-88 WB (Lower)', span: 'Peddler Hill → Dew Drop → Pine Grove → Jackson', clearDetail: 'Westbound clear descending to Jackson', mpMin: 40, mpMax: 85, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook|ham|lumber|peddler|iron/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 85) }
+          { route: 'SR-88', displayRoute: 'SR-88 WB (Carson Spur)', span: 'Kirkwood → Carson Spur (7,990\') → Silver Lake', clearDetail: 'Westbound clear across Carson Spur', mpMin: 91.0, mpMax: 96.5, matchRe: /martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 91.0, 96.5) },
+          { route: 'SR-88', displayRoute: 'SR-88 WB (Peddler Hill)', span: 'Silver Lake → Peddler Hill (7,200\') → Ham\'s Station', clearDetail: 'Westbound clear over Peddler Hill', mpMin: 68.1, mpMax: 90.9, matchRe: /ham|lumber|peddler|iron|silver lake/i, ccs: dirCC(ccBucket.main, 'SR-88', 68.1, 90.9) },
+          { route: 'SR-88', displayRoute: 'SR-88 WB (Foothills)', span: 'Dew Drop → Pine Grove → Jackson', clearDetail: 'Westbound clear descending to Jackson', mpMin: 40, mpMax: 68, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 68) }
         ];
+    rawConnectorLegs = [
+      { route: 'SR-88', displayRoute: 'SR-88 Carson Pass', span: 'Kirkwood ↔ Picketts Jct', clearDetail: 'Open over Carson Pass (8,573\')', mpMin: 96.6, mpMax: 116, matchRe: /carson\s*pass|caples|red lake|pickett|hope/i, ccs: dirCC(ccBucket.conn, 'SR-88', 96.6, 116, true) },
+      { route: 'SR-89', displayRoute: 'SR-89 Luther Pass', span: 'Picketts Jct ↔ Meyers / Heavenly', clearDetail: 'Open over Luther Pass (7,740\') to Heavenly', ccs: dirCC(ccBucket.conn, 'SR-89', -Infinity, Infinity, true) }
+    ];
   }
 
-  const routeLegStatus = rawLegs.map((leg) => {
-    const legClosures = closuresForLeg(leg);
+  const formatLeg = (leg, srcClosures) => {
+    const legClosures = closuresForLeg(leg, srcClosures);
     const fullClosure = legClosures.find((c) => c.severity === 'full');
     const laneClosure = legClosures.find((c) => c.severity === 'lane');
     const truckClosure = legClosures.find((c) => c.severity === 'truck');
@@ -286,9 +311,12 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
       return { ...leg, level: 'chains', badge: `${highestCC} CHAINS`, badgeClass: 'badge-chains', detail: `Open · Chains required (${places.join(', ')})` };
     }
     return { ...leg, level: 'open', badge: 'OPEN', badgeClass: 'badge-open', detail: leg.clearDetail || 'No closures or chain controls reported' };
-  });
+  };
 
-  return { closures, routeLegStatus };
+  const routeLegStatus = rawLegs.map((leg) => formatLeg(leg, mainClosures));
+  const connectorLegStatus = rawConnectorLegs.map((leg) => formatLeg(leg, connectorClosures.length ? connectorClosures : closures));
+
+  return { closures: mainClosures, allClosures: closures, routeLegStatus, connectorLegStatus };
 }
 
 function getCorridorBlockageStatus(corridorId, routeLegStatus = []) {
@@ -300,8 +328,6 @@ function getCorridorBlockageStatus(corridorId, routeLegStatus = []) {
     const sr267Closed = anyClosed(byRoute('SR-267'));
     const lakeAltClosed = anyClosed(byRoute('SR-89')) || anyClosed(byRoute('SR-28'));
 
-    // Whole route to Kings Beach is ONLY blocked if I-80 itself is closed,
-    // OR BOTH Kings Beach connectors (SR-267 direct AND SR-89/SR-28 lake alt) are closed.
     const routeBlocked = i80Closed || (sr267Closed && lakeAltClosed);
     let altOpenNote = '';
     if (!routeBlocked && sr267Closed && !lakeAltClosed) {
@@ -316,33 +342,8 @@ function getCorridorBlockageStatus(corridorId, routeLegStatus = []) {
     };
   }
 
-  if (corridorId === 'us50') {
-    const us50Closed = anyClosed(byRoute('US-50'));
-    const connClosed = anyClosed(byRoute('SR-89')) || anyClosed(byRoute('SR-88'));
-    return {
-      routeBlocked: us50Closed,
-      hasAltClosure: !us50Closed && connClosed,
-      altOpenNote: !us50Closed && connClosed ? 'US-50 Placerville ↔ Heavenly open (connector impacted)' : ''
-    };
-  }
-
-  if (corridorId === 'sr88') {
-    // Primary Jackson <-> Kirkwood legs vs Carson Pass / SR-89 east of Kirkwood
-    const toKirkwoodLegs = routeLegStatus.filter(
-      (l) => l.route === 'SR-88' && /lower|spur/i.test(l.displayRoute || '')
-    );
-    const eastConnLegs = routeLegStatus.filter(
-      (l) => l.route === 'SR-89' || /pass/i.test(l.displayRoute || '')
-    );
-    const toKirkwoodClosed = anyClosed(toKirkwoodLegs);
-    const eastConnClosed = anyClosed(eastConnLegs);
-    return {
-      routeBlocked: toKirkwoodClosed,
-      hasAltClosure: !toKirkwoodClosed && eastConnClosed,
-      altOpenNote: !toKirkwoodClosed && eastConnClosed ? 'Jackson ↔ Kirkwood open (Carson Pass / SR-89 closed)' : ''
-    };
-  }
-
+  // US-50 (Placerville <-> Heavenly) and SR-88 (Jackson <-> Kirkwood):
+  // routeLegStatus contains strictly the main destination legs; connector status lives separately.
   return { routeBlocked: anyClosed(routeLegStatus), hasAltClosure: false, altOpenNote: '' };
 }
 
@@ -351,9 +352,9 @@ function computeClosuresAndRouteLegs(roadsData) {
   const activeRes = buildClosuresAndLegsForCorridor(roadsData, state.corridor, state.order);
   state.roadClosures = activeRes.closures;
   state.routeLegStatus = activeRes.routeLegStatus;
+  state.connectorLegStatus = activeRes.connectorLegStatus || [];
 
   // Update the live status badge on each of the 3 top corridor switcher tabs
-  // Only mark a corridor tab CLOSED when the primary destination route is actually blocked!
   ['i80', 'us50', 'sr88'].forEach((corId) => {
     const el = document.getElementById(`corridorStatus_${corId}`);
     if (!el) return;
@@ -361,11 +362,8 @@ function computeClosuresAndRouteLegs(roadsData) {
       ? activeRes
       : buildClosuresAndLegsForCorridor(roadsData, corId, state.order);
     const blockage = getCorridorBlockageStatus(corId, res.routeLegStatus);
-    const coreLegs = corId === 'us50'
-      ? res.routeLegStatus.filter((l) => l.route === 'US-50' || l.route === 'SR-89')
-      : res.routeLegStatus;
-    const chainLeg = coreLegs.find((l) => l.level === 'chains' || l.level === 'truck');
-    const laneLeg = coreLegs.find((l) => l.level === 'lane');
+    const chainLeg = res.routeLegStatus.find((l) => l.level === 'chains' || l.level === 'truck');
+    const laneLeg = res.routeLegStatus.find((l) => l.level === 'lane');
     el.className = 'corridor-tab-status';
     if (blockage.routeBlocked) {
       el.classList.add('st-closed');
@@ -427,20 +425,36 @@ function getActiveChainRange(corridorId = state.corridor) {
 
 function getMainClosureSpans(corridorId = state.corridor) {
   const cfg = getCorridorConfig(corridorId);
-  const spans = [];
+  const raw = [];
   state.roadClosures
     .filter((c) => c.route === cfg.primaryRoute && (c.severity === 'full' || c.severity === 'lane'))
     .forEach((c) => {
       if (c.beginMP && c.endMP && c.endMP > c.beginMP) {
-        spans.push({ minMP: c.beginMP, maxMP: c.endMP, label: c.title, severity: c.severity });
+        raw.push({ minMP: Math.max(cfg.mpMin, c.beginMP), maxMP: Math.min(cfg.mainMpMax, c.endMP), label: c.title, severity: c.severity });
       } else if (c.milepost || c.beginMP) {
         const mp = c.milepost || c.beginMP;
-        spans.push({ minMP: mp - 1.5, maxMP: mp + 1.5, label: c.title, severity: c.severity });
+        if (mp <= cfg.mainMpMax + 1) {
+          raw.push({ minMP: Math.max(cfg.mpMin, mp - 2.5), maxMP: Math.min(cfg.mainMpMax, mp + 2.5), label: c.title, severity: c.severity });
+        }
       } else {
-        spans.push({ minMP: cfg.mpMin, maxMP: cfg.mainMpMax, label: c.title, severity: c.severity });
+        raw.push({ minMP: cfg.mpMin, maxMP: cfg.mainMpMax, label: c.title, severity: c.severity });
       }
     });
-  return spans;
+  if (raw.length <= 1) return raw;
+  // Merge overlapping or nearby closure spans so the elevation profile renders clean solid red zones
+  raw.sort((a, b) => a.minMP - b.minMP);
+  const merged = [raw[0]];
+  for (let i = 1; i < raw.length; i++) {
+    const prev = merged[merged.length - 1];
+    const cur = raw[i];
+    if (cur.minMP <= prev.maxMP + 1.2) {
+      prev.maxMP = Math.max(prev.maxMP, cur.maxMP);
+      if (cur.severity === 'full') prev.severity = 'full';
+    } else {
+      merged.push(cur);
+    }
+  }
+  return merged;
 }
 
 function getClosureForCamera(cam) {
@@ -477,6 +491,7 @@ function renderClosureBannerAndRouteStrip() {
   const dirShort = isEB ? 'EB' : 'WB';
   const routeSpanText = isEB ? cfg.tripArrowEB : cfg.tripArrowWB;
 
+  dom.routeLegCards.classList.toggle('legs-3', state.routeLegStatus.length === 3);
   dom.routeLegCards.innerHTML = state.routeLegStatus
     .map((leg) => `
       <div class="route-leg-card leg-${leg.level}" data-open-conditions="${leg.level === 'closed' ? 'closures' : 'chains'}" role="button" tabindex="0" title="${escapeHtml(leg.detail)}">
@@ -489,6 +504,39 @@ function renderClosureBannerAndRouteStrip() {
       </div>
     `)
     .join('');
+
+  // Render separate inter-resort connector strip for US-50 (to Kirkwood) & SR-88 (to Heavenly)
+  if (dom.connectorStatusBar) {
+    const connLegs = state.connectorLegStatus || [];
+    if (connLegs.length > 0) {
+      const anyConnClosed = connLegs.some((l) => l.level === 'closed');
+      const anyConnChains = connLegs.some((l) => l.level === 'chains' || l.level === 'lane' || l.level === 'truck');
+      const connStateClass = anyConnClosed ? 'conn-closed' : anyConnChains ? 'conn-chains' : 'conn-open';
+      const overallBadge = anyConnClosed ? 'CLOSED' : anyConnChains ? 'OPEN · CHAINS' : 'OPEN';
+      const overallBadgeClass = anyConnClosed ? 'badge-closed' : anyConnChains ? 'badge-chains' : 'badge-open';
+      const connTitle = state.corridor === 'us50'
+        ? 'Connector to Kirkwood (SR-89 ↔ SR-88)'
+        : 'Connector to Heavenly (SR-88 ↔ SR-89)';
+
+      dom.connectorStatusBar.className = `connector-status-bar ${connStateClass}`;
+      dom.connectorStatusBar.innerHTML = `
+        <div class="connector-bar-left">
+          <span class="connector-bar-eyebrow">INTER-RESORT CONNECTOR</span>
+          <span class="connector-bar-title">${escapeHtml(connTitle)}</span>
+          <span class="route-leg-badge ${overallBadgeClass}">${overallBadge}</span>
+        </div>
+        <div class="connector-bar-legs">
+          ${connLegs.map((cl) => {
+            const chipCls = cl.level === 'closed' ? 'chip-closed' : cl.level === 'open' ? 'chip-open' : 'chip-chains';
+            return `<span class="connector-leg-chip ${chipCls}" title="${escapeHtml(cl.detail)}">${escapeHtml(cl.displayRoute)}: <strong>${escapeHtml(cl.badge)}</strong></span>`;
+          }).join('')}
+        </div>
+      `;
+    } else {
+      dom.connectorStatusBar.className = 'connector-status-bar hidden';
+      dom.connectorStatusBar.innerHTML = '';
+    }
+  }
 
   dom.routeLegCards.querySelectorAll('[data-open-conditions]').forEach((card) => {
     const targetTab = card.getAttribute('data-open-conditions') || 'closures';
@@ -696,7 +744,7 @@ function renderChainControlsAndCms() {
   dom.legendClosureItem.classList.toggle('hidden', getMainClosureSpans().length === 0);
 
   const ccBucket = state.chainControlsByCorridor[state.corridor] || { main: [], conn: [] };
-  const dirCC = [...ccBucket.main, ...ccBucket.conn]
+  const dirCC = (state.corridor === 'i80' ? [...ccBucket.main, ...ccBucket.conn] : [...ccBucket.main])
     .filter((cc) => matchesTravelDirection(cc.route, cc.direction));
   const dirCmsSigns = state.cmsSigns
     .filter((sign) => matchesTravelDirection(sign.route || cfg.primaryRoute, sign.direction))

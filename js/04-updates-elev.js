@@ -92,14 +92,16 @@ function buildCaltransFeedItems() {
     });
   }
 
-  // 3. Summarize connecting routes (Kings Beach legs for I-80; SR-89 Luther Pass / Carson Pass for US-50 & SR-88)
-  const connLegs = state.routeLegStatus.filter((l) => l.route !== cfg.primaryRoute);
+  // 3. Summarize connecting routes (Kings Beach legs for I-80; inter-resort connector for US-50 & SR-88)
+  const connLegs = state.corridor === 'i80'
+    ? state.routeLegStatus.filter((l) => l.route !== cfg.primaryRoute)
+    : (state.connectorLegStatus || []);
   const activeConnLegs = connLegs.filter((l) => l.level !== 'open');
   const connTitle = state.corridor === 'i80'
     ? (isEB ? 'Truckee → Kings Beach Routes' : 'Kings Beach → Truckee Routes')
     : state.corridor === 'us50'
-      ? (isEB ? 'SR-89 (Heavenly → Kirkwood / SR-88)' : 'SR-89 (Kirkwood / SR-88 → Heavenly)')
-      : (isEB ? 'SR-89 (Kirkwood → Heavenly / US-50)' : 'SR-89 (Heavenly / US-50 → Kirkwood)');
+      ? 'Connector to Kirkwood (SR-89 ↔ SR-88)'
+      : 'Connector to Heavenly (SR-88 ↔ SR-89)';
   const connRoadNum = state.corridor === 'i80' ? '267' : '89';
 
   if (activeConnLegs.length > 0) {
@@ -328,20 +330,33 @@ function renderElevationProfile() {
     `;
   }
 
-  // Road closure bands (crimson, active direction on primary highway)
+  // Road closure bands + bold crimson clipped curve overlay + CLOSED pill (active direction on primary highway)
   const closureSpans = getMainClosureSpans();
+  const closureClipRects = [];
   const closureBandsSvg = closureSpans
     .map((sp) => {
       const x1 = xForMP(Math.max(minMP, sp.minMP));
       const x2 = xForMP(Math.min(cfg.mainMpMax, sp.maxMP));
       const leftX = Math.min(x1, x2);
-      const widthX = Math.max(12, Math.abs(x2 - x1));
+      const widthX = Math.max(18, Math.abs(x2 - x1));
+      const midX = leftX + widthX / 2;
+      closureClipRects.push(`<rect x="${leftX.toFixed(1)}" y="0" width="${widthX.toFixed(1)}" height="${H}" />`);
+      const pillW = 46;
+      const pillX = Math.max(padL + 2, Math.min(W - padR - pillW - 2, midX - pillW / 2));
       return `
         <rect x="${leftX.toFixed(1)}" y="${padT}" width="${widthX.toFixed(1)}" height="${plotH}" fill="url(#closureBandGrad)" rx="4" />
         <rect x="${leftX.toFixed(1)}" y="${baseY - 6}" width="${widthX.toFixed(1)}" height="6" fill="#ef4444" rx="2" />
+        <rect x="${pillX.toFixed(1)}" y="${(padT + 3).toFixed(1)}" width="${pillW}" height="15" rx="4" fill="#dc2626" />
+        <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(padT + 13.5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700">CLOSED</text>
       `;
     })
     .join('');
+  const closureClipDef = closureClipRects.length > 0
+    ? `<clipPath id="elevClosureClip">${closureClipRects.join('')}</clipPath>`
+    : '';
+  const closureCurveOverlay = closureClipRects.length > 0
+    ? `<path d="${linePath}" fill="none" stroke="#ef4444" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#elevClosureClip)" />`
+    : '';
 
   const gridSvg = (cfg.elevTicks || [2500, 5000, 7200])
     .map((ft) => {
@@ -419,15 +434,17 @@ function renderElevationProfile() {
         <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.03" />
       </linearGradient>
       <linearGradient id="closureBandGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ef4444" stop-opacity="0.32" />
-        <stop offset="100%" stop-color="#ef4444" stop-opacity="0.06" />
+        <stop offset="0%" stop-color="#ef4444" stop-opacity="0.36" />
+        <stop offset="100%" stop-color="#ef4444" stop-opacity="0.08" />
       </linearGradient>
+      ${closureClipDef}
     </defs>
     ${gridSvg}
     ${chainBandSvg}
     ${closureBandsSvg}
     <path d="${areaPath}" fill="url(#elevFillGrad)" />
     <path d="${linePath}" fill="none" stroke="${accentStroke}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+    ${closureCurveOverlay}
     ${connLinePath ? `<path d="${connLinePath}" fill="none" stroke="${connStroke}" stroke-width="2.2" stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round" />` : ''}
     ${connDotsSvg}
     ${landmarksSvg}

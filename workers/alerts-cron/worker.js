@@ -311,8 +311,12 @@ function parseAllChainControls(rawList) {
     else if (route === 'SR-89' && lat >= 39.15 && lat <= 39.35) addToBucket(buckets.i80.conn, cc, route, mp, code, st);
     if (route === 'US-50' && mp >= 44 && mp <= 110) addToBucket(buckets.us50.main, cc, route, mp, code, st);
     if (route === 'SR-88' && mp >= 40 && mp <= 116) {
-      addToBucket(buckets.sr88.main, cc, route, mp, code, st);
-      if (mp >= 95.5 && mp <= 111.0) addToBucket(buckets.us50.conn, cc, route, mp, code, st);
+      if (mp <= 96.5) {
+        addToBucket(buckets.sr88.main, cc, route, mp, code, st);
+      } else {
+        addToBucket(buckets.sr88.conn, cc, route, mp, code, st);
+        addToBucket(buckets.us50.conn, cc, route, mp, code, st);
+      }
     }
     if (route === 'SR-89' && !Number.isNaN(mp) && mp >= 28.5 && mp <= 40.5 && !/monitor/i.test(l.locationName || '')) {
       addToBucket(buckets.us50.conn, cc, route, mp, code, st);
@@ -417,8 +421,9 @@ function parseChinClosures(roadsRoutes, corridorId) {
       let beginMP = 0;
       if (label === 'SR-88') {
         if (/dew\s*drop/i.test(text)) beginMP = 63.0;
-        else if (/carson\s*spur|silver\s*lake/i.test(text)) beginMP = 93.0;
-        else if (/carson\s*pass|caples|picketts/i.test(text)) beginMP = 97.5;
+        else if (/peddler/i.test(text)) beginMP = 77.8;
+        else if (/carson\s*spur|silver\s*lake/i.test(text)) beginMP = 93.8;
+        else if (/carson\s*pass|caples|picketts|red\s*lake|east\s+jct\s+of\s+sr\s*89/i.test(text)) beginMP = 97.5;
       }
       let effectiveDir = dir;
       if (!effectiveDir) {
@@ -445,9 +450,11 @@ function evaluateCorridorDirection(corridorId, order, ccByCorridor, lcsByCorrido
   const ccBucket = ccByCorridor[corridorId] || { main: [], conn: [] };
   const lcsList = lcsByCorridor[corridorId] || [];
   const closures = [];
-  const allDirCC = [...ccBucket.main, ...ccBucket.conn].filter((cc) =>
-    matchesTravelDirection(cc.route, cc.direction, order, corridorId)
-  );
+  const allDirCC = [...ccBucket.main, ...ccBucket.conn].filter((cc) => {
+    if (matchesTravelDirection(cc.route, cc.direction, order, corridorId)) return true;
+    if (corridorId === 'sr88' && cc.route === 'SR-88' && cc.isClosed && cc.milepost >= 60 && cc.milepost <= 96.5) return true;
+    return false;
+  });
 
   allDirCC
     .filter((cc) => cc.isClosed)
@@ -495,6 +502,7 @@ function evaluateCorridorDirection(corridorId, order, ccByCorridor, lcsByCorrido
     return true;
   });
 
+  // For US-50 (Placerville <-> Heavenly) and SR-88 (Jackson <-> Kirkwood), focus strictly on the main route legs
   let rawLegs = [];
   if (corridorId === 'i80') {
     rawLegs = isEB
@@ -502,12 +510,12 @@ function evaluateCorridorDirection(corridorId, order, ccByCorridor, lcsByCorrido
       : [{ route: 'SR-267', displayRoute: 'SR-267 NB', ccs: dirCC(ccBucket.conn, 'SR-267') }, { route: 'SR-28', displayRoute: 'SR-28 WB', ccs: dirCC(ccBucket.conn, 'SR-28') }, { route: 'SR-89', displayRoute: 'SR-89 NB', ccs: dirCC(ccBucket.conn, 'SR-89') }, { route: 'I-80', displayRoute: 'I-80 WB', ccs: dirCC(ccBucket.main, 'I-80') }];
   } else if (corridorId === 'us50') {
     rawLegs = isEB
-      ? [{ route: 'US-50', displayRoute: 'US-50 EB (West)', mpMin: 44, mpMax: 96, matchRe: /placerville|camino|pollock|sly park|riverton|kyburz|fred|wright|strawberry|twin bridges|sierra|echo/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 96) }, { route: 'US-50', displayRoute: 'US-50 EB (Tahoe)', mpMin: 95, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 95, 110) }, { route: 'SR-89', displayRoute: 'SR-89 SB (Luther)', ccs: dirCC(ccBucket.conn, 'SR-89') }, { route: 'SR-88', displayRoute: 'SR-88 WB (To 88)', ccs: dirCC(ccBucket.conn, 'SR-88') }]
-      : [{ route: 'SR-88', displayRoute: 'SR-88 EB (From 88)', ccs: dirCC(ccBucket.conn, 'SR-88') }, { route: 'SR-89', displayRoute: 'SR-89 NB (Luther)', ccs: dirCC(ccBucket.conn, 'SR-89') }, { route: 'US-50', displayRoute: 'US-50 WB (Tahoe)', mpMin: 95, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 95, 110) }, { route: 'US-50', displayRoute: 'US-50 WB (West)', mpMin: 44, mpMax: 96, matchRe: /placerville|camino|pollock|sly park|riverton|kyburz|fred|wright|strawberry|twin bridges|sierra|echo/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 96) }];
+      ? [{ route: 'US-50', displayRoute: 'US-50 EB (Foothills)', mpMin: 44, mpMax: 68, matchRe: /placerville|camino|pollock|sly park|fresh pond|riverton/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 68) }, { route: 'US-50', displayRoute: 'US-50 EB (Sierra)', mpMin: 68.1, mpMax: 90, matchRe: /kyburz|sand flat|fred|wright|strawberry|twin bridges|sierra/i, ccs: dirCC(ccBucket.main, 'US-50', 68.1, 90) }, { route: 'US-50', displayRoute: 'US-50 EB (Summit)', mpMin: 90.1, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 90.1, 110) }]
+      : [{ route: 'US-50', displayRoute: 'US-50 WB (Summit)', mpMin: 90.1, mpMax: 110, matchRe: /echo|meyers|pioneer|south lake|heavenly|ski run|stateline/i, ccs: dirCC(ccBucket.main, 'US-50', 90.1, 110) }, { route: 'US-50', displayRoute: 'US-50 WB (Sierra)', mpMin: 68.1, mpMax: 90, matchRe: /kyburz|sand flat|fred|wright|strawberry|twin bridges|sierra/i, ccs: dirCC(ccBucket.main, 'US-50', 68.1, 90) }, { route: 'US-50', displayRoute: 'US-50 WB (Foothills)', mpMin: 44, mpMax: 68, matchRe: /placerville|camino|pollock|sly park|fresh pond|riverton/i, ccs: dirCC(ccBucket.main, 'US-50', 44, 68) }];
   } else if (corridorId === 'sr88') {
     rawLegs = isEB
-      ? [{ route: 'SR-88', displayRoute: 'SR-88 EB (Lower)', mpMin: 40, mpMax: 85, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook|ham|lumber|peddler|iron/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 85) }, { route: 'SR-88', displayRoute: 'SR-88 EB (Spur)', mpMin: 85.1, mpMax: 96.5, matchRe: /silver lake|martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 85.1, 96.5) }, { route: 'SR-88', displayRoute: 'SR-88 EB (Pass)', mpMin: 96.6, mpMax: 116, matchRe: /carson\s*pass|caples|red lake|pickett|hope/i, ccs: dirCC(ccBucket.main, 'SR-88', 96.6, 116) }, { route: 'SR-89', displayRoute: 'SR-89 NB (To 50)', ccs: dirCC(ccBucket.conn, 'SR-89') }]
-      : [{ route: 'SR-89', displayRoute: 'SR-89 SB (From 50)', ccs: dirCC(ccBucket.conn, 'SR-89') }, { route: 'SR-88', displayRoute: 'SR-88 WB (Pass)', mpMin: 96.6, mpMax: 116, matchRe: /carson\s*pass|caples|red lake|pickett|hope/i, ccs: dirCC(ccBucket.main, 'SR-88', 96.6, 116) }, { route: 'SR-88', displayRoute: 'SR-88 WB (Spur)', mpMin: 85.1, mpMax: 96.5, matchRe: /silver lake|martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 85.1, 96.5) }, { route: 'SR-88', displayRoute: 'SR-88 WB (Lower)', mpMin: 40, mpMax: 85, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook|ham|lumber|peddler|iron/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 85) }];
+      ? [{ route: 'SR-88', displayRoute: 'SR-88 EB (Foothills)', mpMin: 40, mpMax: 68, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 68) }, { route: 'SR-88', displayRoute: 'SR-88 EB (Peddler Hill)', mpMin: 68.1, mpMax: 90.9, matchRe: /ham|lumber|peddler|iron|silver lake/i, ccs: dirCC(ccBucket.main, 'SR-88', 68.1, 90.9) }, { route: 'SR-88', displayRoute: 'SR-88 EB (Carson Spur)', mpMin: 91.0, mpMax: 96.5, matchRe: /martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 91.0, 96.5) }]
+      : [{ route: 'SR-88', displayRoute: 'SR-88 WB (Carson Spur)', mpMin: 91.0, mpMax: 96.5, matchRe: /martin|carson\s*spur|kirkwood/i, ccs: dirCC(ccBucket.main, 'SR-88', 91.0, 96.5) }, { route: 'SR-88', displayRoute: 'SR-88 WB (Peddler Hill)', mpMin: 68.1, mpMax: 90.9, matchRe: /ham|lumber|peddler|iron|silver lake/i, ccs: dirCC(ccBucket.main, 'SR-88', 68.1, 90.9) }, { route: 'SR-88', displayRoute: 'SR-88 WB (Foothills)', mpMin: 40, mpMax: 68, matchRe: /jackson|pine grove|red corral|buckhorn|dew\s*drop|cook/i, ccs: dirCC(ccBucket.main, 'SR-88', 40, 68) }];
   }
 
   const legs = rawLegs.map((leg) => {
@@ -531,23 +539,12 @@ function evaluateCorridorDirection(corridorId, order, ccByCorridor, lcsByCorrido
     blocked = i80Closed || (sr267Closed && lakeAltClosed);
     altClosed = !blocked && (sr267Closed || lakeAltClosed);
     if (altClosed) altNote = sr267Closed ? 'SR-267 closed; Kings Beach still reachable via SR-89/SR-28.' : 'SR-89/SR-28 closed; Kings Beach still reachable via SR-267.';
-  } else if (corridorId === 'us50') {
-    const us50Closed = anyClosed(byRoute('US-50'));
-    const connClosed = anyClosed(byRoute('SR-89')) || anyClosed(byRoute('SR-88'));
-    blocked = us50Closed;
-    altClosed = !blocked && connClosed;
-    if (altClosed) altNote = 'US-50 Placerville ↔ Heavenly open; SR-89/SR-88 connector closed.';
-  } else if (corridorId === 'sr88') {
-    const toKirkwood = legs.filter((l) => l.route === 'SR-88' && /lower|spur/i.test(l.displayRoute));
-    const eastConn = legs.filter((l) => l.route === 'SR-89' || /pass/i.test(l.displayRoute));
-    blocked = anyClosed(toKirkwood);
-    altClosed = !blocked && anyClosed(eastConn);
-    if (altClosed) altNote = 'Jackson ↔ Kirkwood open; Carson Pass / SR-89 east of Kirkwood closed.';
+  } else {
+    blocked = anyClosed(legs);
   }
-  const coreLegs = corridorId === 'us50' ? legs.filter((l) => l.route === 'US-50' || l.route === 'SR-89') : legs;
-  const highestChain = coreLegs.reduce((best, l) => ((CHAIN_RANK[l.chain] || 0) > (CHAIN_RANK[best] || 0) ? l.chain : best), 'R-0');
+  const highestChain = legs.reduce((best, l) => ((CHAIN_RANK[l.chain] || 0) > (CHAIN_RANK[best] || 0) ? l.chain : best), 'R-0');
   const closedLegs = legs.filter((l) => l.closed).map((l) => l.displayRoute);
-  const chainLegs = coreLegs.filter((l) => l.chain !== 'R-0').map((l) => `${l.displayRoute}: ${l.chain}${l.places.length ? ` (${l.places.join(', ')})` : ''}`);
+  const chainLegs = legs.filter((l) => l.chain !== 'R-0').map((l) => `${l.displayRoute}: ${l.chain}${l.places.length ? ` (${l.places.join(', ')})` : ''}`);
   const closureReason = legs.find((l) => l.closed && l.closureDetail)?.closureDetail || '';
   return { blocked, altClosed, altNote, chain: highestChain, closedLegs, chainLegs, closureReason: closureReason.slice(0, 220) };
 }

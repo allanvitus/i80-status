@@ -32,7 +32,7 @@ function buildImgUrl(url) {
 
 function updateCorridorCameraNotice() {
   if (state.corridor === 'sr88') {
-    dom.feedNotice.textContent = 'Caltrans District 10 operates 1 live traffic camera on SR-88 east of Jackson (Pine Grove), paired here with the connecting Meyers (SR-89 / US-50) camera. All 20+ SR-88 & SR-89 checkpoints (Dew Drop, Silver Lake, Carson Spur, Kirkwood, Carson Pass, Luther Pass) are monitored live above.';
+    dom.feedNotice.textContent = 'Caltrans District 10 operates only 1 live traffic camera along SR-88 between Jackson and Kirkwood (Pine Grove). All 14+ mountain checkpoints (Dew Drop, Cook\'s Station, Peddler Hill, Silver Lake, Carson Spur & Kirkwood) are monitored live above.';
     dom.feedNotice.classList.remove('hidden');
   } else if (state.cameras.length > 0 && state.cameras !== FALLBACK_CAMERAS) {
     dom.feedNotice.classList.add('hidden');

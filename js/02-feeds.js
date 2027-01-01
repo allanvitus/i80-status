@@ -235,14 +235,15 @@ function parseUs50Cameras(rawList) {
     .sort((a, b) => a.milepost - b.milepost || a.id.localeCompare(b.id));
 }
 
-function parseSr88Cameras(d10RawList, us50Cams) {
-  const sr88Cams = d10RawList
+function parseSr88Cameras(d10RawList) {
+  // Caltrans District 10 only operates 1 live camera between Jackson and Kirkwood (Pine Grove, MP 49.2).
+  return d10RawList
     .map((entry) => entry.cctv)
     .filter((c) => {
       if (!c || !c.location) return false;
       const route = String(c.location.route || '').toUpperCase();
       const mp = parseFloat(c.location.milepost);
-      return route === 'SR-88' && !Number.isNaN(mp) && mp >= 40.0 && mp <= 122.0;
+      return route === 'SR-88' && !Number.isNaN(mp) && mp >= 40.0 && mp <= 97.5;
     })
     .map((c) =>
       buildCameraRecord(
@@ -255,23 +256,8 @@ function parseSr88Cameras(d10RawList, us50Cams) {
             .trim(),
         '88-'
       )
-    );
-
-  // Include Meyers (US-50 / SR-89 Luther Pass Junction) as the SR-89 connector camera toward Heavenly
-  const meyersCam = (us50Cams || []).find((c) => c.id === '50-36');
-  if (meyersCam) {
-    sr88Cams.push({
-      ...meyersCam,
-      id: '88-conn-36',
-      corridor: 'sr88',
-      route: 'SR-89',
-      shortName: 'Meyers (SR-89 / US-50 Jct)',
-      corridorMP: 121.0,
-      isConnector: true
-    });
-  }
-
-  return sr88Cams.sort((a, b) => a.corridorMP - b.corridorMP || a.id.localeCompare(b.id));
+    )
+    .sort((a, b) => a.corridorMP - b.corridorMP || a.id.localeCompare(b.id));
 }
 
 function parseAllChainControls(rawList) {
@@ -341,11 +327,12 @@ function parseAllChainControls(rawList) {
         addToBucket(buckets.us50.main, cc, route, mp, lat, code, st);
       }
 
-      // SR-88 Corridor (Jackson <-> Kirkwood <-> Carson Pass <-> Picketts Jct)
+      // SR-88 Main Corridor (Jackson <-> Kirkwood: MP 40..96.5) vs Connector east of Kirkwood (Carson Pass: MP 96.6..116)
       if (route === 'SR-88' && mp >= 40 && mp <= 116) {
-        addToBucket(buckets.sr88.main, cc, route, mp, lat, code, st);
-        // Kirkwood <-> Carson Pass <-> Picketts Jct also serves as the SR-88 connector for US-50 / SR-89
-        if (mp >= 95.5 && mp <= 111.0) {
+        if (mp <= 96.5) {
+          addToBucket(buckets.sr88.main, cc, route, mp, lat, code, st);
+        } else {
+          addToBucket(buckets.sr88.conn, cc, route, mp, lat, code, st);
           addToBucket(buckets.us50.conn, cc, route, mp, lat, code, st);
         }
       }
@@ -586,9 +573,10 @@ function parseChinClosures(roadsData, corridorId = state.corridor) {
       let beginMP = 0;
       let endMP = 0;
       if (label === 'SR-88') {
-        if (/dew\s*drop/i.test(text)) { beginMP = 63.0; endMP = 65.0; }
-        else if (/carson\s*spur|silver\s*lake/i.test(text)) { beginMP = 93.0; endMP = 95.8; }
-        else if (/carson\s*pass|caples|picketts/i.test(text)) { beginMP = 97.5; endMP = 105.0; }
+        if (/dew\s*drop/i.test(text)) { beginMP = 62.0; endMP = 66.0; }
+        else if (/peddler/i.test(text)) { beginMP = 75.5; endMP = 81.5; }
+        else if (/carson\s*spur|silver\s*lake/i.test(text)) { beginMP = 92.0; endMP = 96.2; }
+        else if (/carson\s*pass|caples|picketts|red\s*lake|east\s+jct\s+of\s+sr\s*89/i.test(text)) { beginMP = 97.5; endMP = 109.5; }
       }
 
       // Infer inline direction from CHIN sentence if no "**For Eastbound/Westbound" section header was present
