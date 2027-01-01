@@ -56,15 +56,38 @@ function matchesTravelDirection(route, rawDir, order = state.order, corridorId =
   return true;
 }
 
+function parseChinTimestampToSortable(text) {
+  // Matches Caltrans CHIN inline timestamps like "at 1332 hrs on 12/31/26"
+  const m = String(text || '').match(/\bat\s+(\d{2})(\d{2})\s*hrs?\s+on\s+(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/i);
+  if (!m) return null;
+  const hh = m[1];
+  const mm = m[2];
+  const mo = m[3].padStart(2, '0');
+  const dd = m[4].padStart(2, '0');
+  const yr = m[5].length === 2 ? `20${m[5]}` : m[5];
+  return `${yr}-${mo}-${dd} ${hh}:${mm}:00`;
+}
+
+function sortableToMinutes(tsStr) {
+  if (!tsStr) return null;
+  const m = String(tsStr).match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/);
+  if (!m) return null;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000;
+}
+
 function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.order) {
   const isEB = order === 'eb';
   const ccBucket = state.chainControlsByCorridor[corridorId] || { main: [], conn: [] };
   const lcsList = state.lcsByCorridor[corridorId] || [];
   const closures = [];
 
+  const allDirCC = [...ccBucket.main, ...ccBucket.conn].filter((cc) =>
+    matchesTravelDirection(cc.route, cc.direction, order, corridorId)
+  );
+
   // 1. Add RC / ROAD CLOSED checkpoints from Caltrans CC for active direction
-  [...ccBucket.main, ...ccBucket.conn]
-    .filter((cc) => cc.isClosed && matchesTravelDirection(cc.route, cc.direction, order, corridorId))
+  allDirCC
+    .filter((cc) => cc.isClosed)
     .forEach((cc) => {
       closures.push({
         source: corridorId === 'i80' ? 'Caltrans D3 CC' : 'Caltrans CC',
@@ -108,12 +131,39 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
     });
 
   // 3. Add CHIN bulletins for active direction (filter truck-only unless Truck Info is ON)
+  // Reconcile stale CHIN closures: if a CHIN closure has an explicit timestamp (e.g. "at 1332 hrs on 12/31/26"),
+  // live Caltrans CC has zero RC checkpoints & LCS has zero full closures on that route+direction, AND live CC
+  // was updated >= 15 min AFTER that CHIN timestamp, demote it to 'stale' so a stale text line never falsely
+  // marks a reopened highway as CLOSED.
   parseChinClosures(roadsData, corridorId)
     .filter((item) => matchesTravelDirection(item.route, item.direction, order, corridorId))
     .filter((item) => state.showTruckInfo || item.severity !== 'truck')
-    .forEach((item) => closures.push(item));
+    .forEach((item) => {
+      if (item.severity === 'full') {
+        const chinMin = sortableToMinutes(parseChinTimestampToSortable(item.detail));
+        if (chinMin !== null) {
+          const routeCCs = allDirCC.filter((cc) => cc.route === item.route);
+          const hasLiveClosedCC = routeCCs.some((cc) => cc.isClosed);
+          const hasLiveFullLcs = closures.some((c) => c.source === 'Caltrans LCS' && c.route === item.route && c.severity === 'full');
+          const newestCC = routeCCs.reduce((best, cc) => {
+            const m = sortableToMinutes(cc.updated);
+            return m !== null && (best === null || m > best) ? m : best;
+          }, null);
+          if (!hasLiveClosedCC && !hasLiveFullLcs && newestCC !== null && newestCC >= chinMin + 15) {
+            closures.push({
+              ...item,
+              severity: 'stale',
+              title: `${item.route} Stale CHIN Closure Notice`,
+              detail: `${item.detail} (Superseded by newer live Caltrans CC status — highway appears reopened.)`
+            });
+            return;
+          }
+        }
+      }
+      closures.push(item);
+    });
 
-  const rank = { full: 4, lane: 3, truck: 2, facility: 1 };
+  const rank = { full: 4, lane: 3, truck: 2, facility: 1, stale: 0 };
   const routeOrders = {
     i80: isEB ? { 'I-80': 1, 'SR-267': 2, 'SR-89': 3, 'SR-28': 4 } : { 'SR-267': 1, 'SR-28': 2, 'SR-89': 3, 'I-80': 4 },
     us50: isEB ? { 'US-50': 1, 'SR-89': 2, 'SR-88': 3 } : { 'SR-88': 1, 'SR-89': 2, 'US-50': 3 },
@@ -678,9 +728,10 @@ function renderChainControlsAndCms() {
         const isFull = c.severity === 'full';
         const isLane = c.severity === 'lane';
         const isTruck = c.severity === 'truck';
+        const isStale = c.severity === 'stale';
         const rowClass = isFull ? 'closure-row' : (isLane || isTruck) ? 'truck-closure-row' : '';
         const tagClass = isFull ? 'cc-danger' : (isLane || isTruck) ? 'cc-warn' : 'cc-truck';
-        const tagLabel = isFull ? 'CLOSED' : isLane ? '1-WAY / LANE' : isTruck ? 'TRUCKS' : 'FACILITY';
+        const tagLabel = isFull ? 'CLOSED' : isLane ? '1-WAY / LANE' : isTruck ? 'TRUCKS' : isStale ? 'STALE CHIN' : 'FACILITY';
         return `
           <div class="chain-row ${rowClass}">
             <div>

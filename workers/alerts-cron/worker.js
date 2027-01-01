@@ -159,21 +159,34 @@ function decodeHtmlEntities(str) {
 }
 
 function parseChinHtml(html, roadNum) {
-  const m = String(html || '').match(/<h3[^>]*>([\s\S]*?)<\/h3>\s*<p[^>]*>([\s\S]*?)<\/p>/i);
-  let rawText = '';
-  if (m) rawText = `${m[1]}\n${m[2]}`;
-  else {
-    const bodyMatch = String(html || '').match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-    rawText = bodyMatch ? bodyMatch[1] : String(html || '');
-  }
-  const clean = decodeHtmlEntities(
-    rawText.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, ' ')
+  const match = String(html || '').match(/This highway information[\s\S]*?(?=-->|$)/i);
+  let chunk = match ? match[0] : String(html || '');
+  chunk = decodeHtmlEntities(
+    chunk
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>|<\/div>|<\/h\d>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
   );
-  const lines = clean
+  const lines = chunk
     .split(/\r?\n/)
     .map((l) => l.replace(/\s+/g, ' ').trim())
-    .filter((l) => l && !/^\[?go back/i.test(l) && !/^caltrans highway information/i.test(l));
-  return { route: roadNum, ok: true, lines };
+    .filter((l) => l && !/^-+$/.test(l) && !/^\[?go back/i.test(l) && !/^caltrans highway information/i.test(l));
+  const bodyLines = lines[0] && lines[0].toLowerCase().startsWith('this highway') ? lines.slice(1) : lines;
+  return { route: roadNum, ok: true, lines: bodyLines };
+}
+
+function parseChinTimestampToSortable(text) {
+  const m = String(text || '').match(/\bat\s+(\d{2})(\d{2})\s*hrs?\s+on\s+(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/i);
+  if (!m) return null;
+  const yr = m[5].length === 2 ? `20${m[5]}` : m[5];
+  return `${yr}-${m[3].padStart(2, '0')}-${m[4].padStart(2, '0')} ${m[1]}:${m[2]}:00`;
+}
+
+function sortableToMinutes(tsStr) {
+  if (!tsStr) return null;
+  const m = String(tsStr).match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/);
+  if (!m) return null;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000;
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
@@ -272,12 +285,17 @@ function parseAllChainControls(rawList) {
         milepost: Number.isNaN(mp) ? 0 : mp,
         passengerCode: 'R-0',
         passengerDesc: 'No chain controls in effect.',
+        updated: '',
       });
     }
     const item = map.get(key);
-    if (code in severityRank && severityRank[code] > severityRank[item.passengerCode]) {
-      item.passengerCode = code;
-      item.passengerDesc = st.statusDescription || '';
+    const tsStr = st.statusTimestamp ? `${st.statusTimestamp.statusDate} ${st.statusTimestamp.statusTime}` : '';
+    if (code in severityRank) {
+      if (tsStr && (!item.updated || tsStr > item.updated)) item.updated = tsStr;
+      if (severityRank[code] > severityRank[item.passengerCode]) {
+        item.passengerCode = code;
+        item.passengerDesc = st.statusDescription || '';
+      }
     }
   }
   rawList.map((e) => e?.cc).filter((cc) => cc && cc.location).forEach((cc) => {
@@ -427,18 +445,37 @@ function evaluateCorridorDirection(corridorId, order, ccByCorridor, lcsByCorrido
   const ccBucket = ccByCorridor[corridorId] || { main: [], conn: [] };
   const lcsList = lcsByCorridor[corridorId] || [];
   const closures = [];
-  [...ccBucket.main, ...ccBucket.conn]
-    .filter((cc) => cc.isClosed && matchesTravelDirection(cc.route, cc.direction, order, corridorId))
+  const allDirCC = [...ccBucket.main, ...ccBucket.conn].filter((cc) =>
+    matchesTravelDirection(cc.route, cc.direction, order, corridorId)
+  );
+
+  allDirCC
+    .filter((cc) => cc.isClosed)
     .forEach((cc) => closures.push({ route: cc.route, severity: 'full', beginMP: cc.milepost, title: `${cc.route} CLOSED at ${cc.name}`, detail: cc.passengerDesc || `Closed at ${cc.name}` }));
   lcsList
     .filter((lcs) => !lcs.isShoulderOnly && lcs.isFullRoad && matchesTravelDirection(lcs.route, lcs.direction, order, corridorId))
     .forEach((lcs) => {
       const span = lcs.endName && lcs.endName !== lcs.beginName ? `${lcs.beginName} to ${lcs.endName}` : lcs.beginName;
-      closures.push({ route: lcs.route, severity: 'full', beginMP: lcs.beginMP, title: `${lcs.route} FULL CLOSURE (${span})`, detail: `${lcs.route} closed: ${span}` });
+      closures.push({ source: 'lcs', route: lcs.route, severity: 'full', beginMP: lcs.beginMP, title: `${lcs.route} FULL CLOSURE (${span})`, detail: `${lcs.route} closed: ${span}` });
     });
   parseChinClosures(roadsRoutes, corridorId)
     .filter((item) => matchesTravelDirection(item.route, item.direction, order, corridorId))
-    .forEach((item) => closures.push(item));
+    .forEach((item) => {
+      const chinMin = sortableToMinutes(parseChinTimestampToSortable(item.detail));
+      if (chinMin !== null) {
+        const routeCCs = allDirCC.filter((cc) => cc.route === item.route);
+        const hasLiveClosedCC = routeCCs.some((cc) => cc.isClosed);
+        const hasLiveFullLcs = closures.some((c) => c.source === 'lcs' && c.route === item.route);
+        const newestCC = routeCCs.reduce((best, cc) => {
+          const m = sortableToMinutes(cc.updated);
+          return m !== null && (best === null || m > best) ? m : best;
+        }, null);
+        if (!hasLiveClosedCC && !hasLiveFullLcs && newestCC !== null && newestCC >= chinMin + 15) {
+          return; // Superseded by newer live Caltrans CC status
+        }
+      }
+      closures.push(item);
+    });
 
   const dirCC = (list, routeFilter, mpMin = -Infinity, mpMax = Infinity) =>
     list.filter((c) => (!routeFilter || c.route === routeFilter) && matchesTravelDirection(c.route, c.direction, order, corridorId) && c.milepost >= mpMin && c.milepost <= mpMax);

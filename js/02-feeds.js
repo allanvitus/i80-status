@@ -301,7 +301,11 @@ function parseAllChainControls(rawList) {
       });
     }
     const item = map.get(key);
+    const tsStr = st.statusTimestamp ? `${st.statusTimestamp.statusDate} ${st.statusTimestamp.statusTime}` : '';
     if (code in severityRank) {
+      if (tsStr && (!item.updated || tsStr > item.updated)) {
+        item.updated = tsStr;
+      }
       if (severityRank[code] > severityRank[item.passengerCode]) {
         item.passengerCode = code;
         item.passengerDesc = st.statusDescription || '';
