@@ -47,6 +47,8 @@ const state = {
   modalCameraId: null,
   modalMode: 'snapshot',
   modalHls: null,
+  modalStreamHandle: null,
+  modalPausedCardCamId: null,
   tlPlaying: false,
   tlSpeed: 1,
   tlIndex: 12,

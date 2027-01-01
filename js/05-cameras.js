@@ -318,14 +318,15 @@ function startCardStream(camId, btn, autoReconnect) {
 
   state.activeCardStreams.set(camId, { hls: null, video });
 
-  attachHlsStream(video, cam.streamingVideoURL, {
+  const streamHandle = attachHlsStream(video, cam.streamingVideoURL, {
     compactBuffer: true,
     onReady: (hlsInstance) => {
       if (!state.activeCardStreams.has(camId)) {
         hlsInstance?.destroy();
         return;
       }
-      state.activeCardStreams.set(camId, { hls: hlsInstance, video });
+      const existing = state.activeCardStreams.get(camId);
+      state.activeCardStreams.set(camId, { hls: hlsInstance, cancel: existing?.cancel || streamHandle.cancel, video });
       connBadge?.classList.add('hidden');
       img.classList.add('hidden');
       video.classList.remove('hidden');
@@ -359,6 +360,7 @@ function startCardStream(camId, btn, autoReconnect) {
       }
     }
   });
+  state.activeCardStreams.set(camId, { hls: null, cancel: streamHandle.cancel, video });
 }
 
 function stopCardStream(camId) {
@@ -369,13 +371,14 @@ function stopCardStream(camId) {
   }
   const entry = state.activeCardStreams.get(camId);
   if (!entry) return;
+  state.activeCardStreams.delete(camId);
+  if (entry.cancel) entry.cancel();
   if (entry.hls) entry.hls.destroy();
   if (entry.video) {
     entry.video.pause();
     entry.video.removeAttribute('src');
     entry.video.load();
   }
-  state.activeCardStreams.delete(camId);
 }
 
 function destroyAllCardStreams() {
@@ -388,51 +391,200 @@ function destroyAllCardStreams() {
   }
 }
 
-function attachHlsStream(videoEl, rawStreamUrl, { compactBuffer = false, onReady, onError }) {
-  const streamUrl = resolveStreamUrl(rawStreamUrl);
-  let readyFired = false;
+function extractChildChunklistUrl(playlistText, baseUrl) {
+  const lines = String(playlistText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'));
+  const child = lines.find((l) => /\.m3u8(\?|$)/i.test(l));
+  if (!child) return null;
+  try {
+    return new URL(child, baseUrl).toString();
+  } catch {
+    return null;
+  }
+}
 
-  if (window.Hls && window.Hls.isSupported()) {
-    const hls = new window.Hls({
-      lowLatencyMode: true,
-      maxBufferLength: compactBuffer ? 6 : 12,
-      maxMaxBufferLength: compactBuffer ? 12 : 24,
-      backBufferLength: 0,
-      liveSyncDurationCount: 2,
-      manifestLoadingMaxRetry: 3,
-      manifestLoadingRetryDelay: 900,
-      levelLoadingMaxRetry: 3,
-      fragLoadingMaxRetry: 4
-    });
-    hls.loadSource(streamUrl);
-    hls.attachMedia(videoEl);
-    hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-      videoEl.muted = true;
-      videoEl.play().catch(() => {});
-      if (!readyFired) {
-        readyFired = true;
-        onReady?.(hls);
+function sleepWithAbort(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const id = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(id);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function resolveLiveChunklistUrl(rawUrl, signal) {
+  // Caltrans wzmedia.dot.ca.gov intermittently returns HTTP 403 (without CORS headers)
+  // on initial playlist.m3u8 requests, while the resolved chunklist_w*.m3u8 & .ts segments
+  // consistently succeed with Access-Control-Allow-Origin: *.
+  // Retry directly from the browser first (0 Cloudflare bytes); fall back to the tiny
+  // ~150-byte /api/hls?resolve=1 playlist-only handshake only if direct tries fail.
+  if (!rawUrl || !/\.m3u8(\?|$)/i.test(rawUrl)) return rawUrl || '';
+
+  const directDelays = [0, 150, 220, 320, 420, 520];
+  for (let i = 0; i < directDelays.length; i++) {
+    if (signal?.aborted) return '';
+    if (directDelays[i] > 0) {
+      try {
+        await sleepWithAbort(directDelays[i], signal);
+      } catch {
+        return '';
       }
-    });
-    hls.on(window.Hls.Events.ERROR, (_evt, data) => {
-      if (data.fatal) {
+    }
+    try {
+      const res = await fetch(rawUrl, { cache: 'no-store', mode: 'cors', signal });
+      if (res.ok) {
+        const text = await res.text();
+        if (text.includes('#EXTM3U')) {
+          const child = extractChildChunklistUrl(text, rawUrl);
+          return child || rawUrl;
+        }
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) return '';
+    }
+  }
+
+  // Fallback: ask /api/hls?resolve=1 for ONLY the ~150-byte chunklist URL (never video segments)
+  if (state.hasHlsProxy && !signal?.aborted) {
+    try {
+      const res = await fetch(`/api/hls?resolve=1&url=${encodeURIComponent(rawUrl)}`, {
+        cache: 'no-store',
+        signal
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.chunklistUrl) return data.chunklistUrl;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) return '';
+    }
+  }
+
+  return rawUrl;
+}
+
+function attachHlsStream(videoEl, rawStreamUrl, { compactBuffer = false, onReady, onError }) {
+  const baseUrl = resolveStreamUrl(rawStreamUrl);
+  const abortCtrl = new AbortController();
+  let cancelled = false;
+  let activeHls = null;
+  let readyFired = false;
+  let networkRehandshakes = 0;
+
+  const handle = {
+    cancel() {
+      cancelled = true;
+      abortCtrl.abort();
+      if (activeHls) {
+        activeHls.destroy();
+        activeHls = null;
+      }
+    }
+  };
+
+  (async () => {
+    const resolvedUrl = await resolveLiveChunklistUrl(baseUrl, abortCtrl.signal);
+    if (cancelled || !resolvedUrl) return;
+
+    if (window.Hls && window.Hls.isSupported()) {
+      const retryPolicy = {
+        maxNumRetry: 6,
+        retryDelayMs: 300,
+        maxRetryDelayMs: 2500
+      };
+      const hls = new window.Hls({
+        lowLatencyMode: true,
+        maxBufferLength: compactBuffer ? 6 : 12,
+        maxMaxBufferLength: compactBuffer ? 12 : 24,
+        backBufferLength: 0,
+        liveSyncDurationCount: 2,
+        manifestLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 10000,
+            maxLoadTimeMs: 15000,
+            timeoutRetry: retryPolicy,
+            errorRetry: retryPolicy
+          }
+        },
+        playlistLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 10000,
+            maxLoadTimeMs: 15000,
+            timeoutRetry: retryPolicy,
+            errorRetry: retryPolicy
+          }
+        },
+        fragLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: 10000,
+            maxLoadTimeMs: 20000,
+            timeoutRetry: retryPolicy,
+            errorRetry: retryPolicy
+          }
+        }
+      });
+      activeHls = hls;
+      hls.loadSource(resolvedUrl);
+      hls.attachMedia(videoEl);
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        if (cancelled) {
+          hls.destroy();
+          return;
+        }
+        videoEl.muted = true;
+        videoEl.play().catch(() => {});
+        if (!readyFired) {
+          readyFired = true;
+          onReady?.(hls);
+        }
+      });
+      hls.on(window.Hls.Events.ERROR, async (_evt, data) => {
+        if (cancelled || !data.fatal) return;
         if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
           hls.recoverMediaError();
           return;
         }
+        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && networkRehandshakes < 1) {
+          networkRehandshakes += 1;
+          const freshUrl = await resolveLiveChunklistUrl(baseUrl, abortCtrl.signal);
+          if (!cancelled && freshUrl && activeHls === hls) {
+            hls.loadSource(freshUrl);
+            hls.startLoad();
+            return;
+          }
+        }
+        if (activeHls === hls) activeHls = null;
         hls.destroy();
-        onError?.('Live stream temporarily unavailable for this camera.');
-      }
-    });
-  } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-    videoEl.src = streamUrl;
-    videoEl.addEventListener('loadedmetadata', () => {
-      videoEl.muted = true;
-      videoEl.play().catch(() => {});
-      onReady?.(null);
-    }, { once: true });
-    videoEl.addEventListener('error', () => onError?.('Live stream unavailable.'), { once: true });
-  } else {
-    onError?.('HLS video playback is not supported in this browser.');
-  }
+        if (!cancelled) {
+          onError?.('Live stream temporarily unavailable for this camera.');
+        }
+      });
+    } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+      videoEl.src = resolvedUrl;
+      videoEl.addEventListener('loadedmetadata', () => {
+        if (cancelled) return;
+        videoEl.muted = true;
+        videoEl.play().catch(() => {});
+        onReady?.(null);
+      }, { once: true });
+      videoEl.addEventListener('error', () => {
+        if (!cancelled) onError?.('Live stream temporarily unavailable for this camera.');
+      }, { once: true });
+    } else {
+      onError?.('HLS video playback is not supported in this browser.');
+    }
+  })();
+
+  return handle;
 }

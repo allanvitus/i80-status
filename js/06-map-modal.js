@@ -306,11 +306,22 @@ function openModal(camId, initialMode = 'video') {
   setModalMode(initialMode);
 }
 
+function resumePausedCardStream() {
+  const pausedId = state.modalPausedCardCamId;
+  state.modalPausedCardCamId = null;
+  if (!pausedId || state.playbackMode !== 'live' || state.view === 'map') return;
+  const btn = document.querySelector(`.cam-card[data-cam-id="${pausedId}"] [data-card-stream="${pausedId}"]`);
+  if (btn && !state.activeCardStreams.has(pausedId)) {
+    startCardStream(pausedId, btn, true);
+  }
+}
+
 function closeModal() {
   stopModalMedia();
   state.modalCameraId = null;
   dom.modal.classList.add('hidden');
   document.body.style.overflow = '';
+  resumePausedCardStream();
 }
 
 function stepModalCamera(delta) {
@@ -395,6 +406,10 @@ function updateModalFavButton() {
 }
 
 function stopModalMedia() {
+  if (state.modalStreamHandle) {
+    state.modalStreamHandle.cancel();
+    state.modalStreamHandle = null;
+  }
   if (state.modalHls) {
     state.modalHls.destroy();
     state.modalHls = null;
@@ -415,6 +430,9 @@ function setModalMode(mode) {
   if (mode === 'timelapse' && cam.referenceImages.length === 0) mode = 'snapshot';
 
   stopModalMedia();
+  if (mode !== 'video') {
+    resumePausedCardStream();
+  }
   state.modalMode = mode;
 
   document.querySelectorAll('[data-modal-mode]').forEach((btn) => {
@@ -422,6 +440,7 @@ function setModalMode(mode) {
   });
 
   dom.modalStageOverlay.classList.add('hidden');
+  dom.modalStageOverlay.innerHTML = '';
   dom.timelapseControls.classList.toggle('hidden', mode !== 'timelapse');
 
   if (mode === 'snapshot') {
@@ -430,21 +449,68 @@ function setModalMode(mode) {
     refreshModalSnapshot();
     dom.modalModeStatus.textContent = `Live snapshot · refreshes every ${state.refreshSeconds || 60}s`;
   } else if (mode === 'video') {
-    dom.modalSnapshotImg.classList.add('hidden');
-    dom.modalVideoEl.classList.remove('hidden');
+    // Pause duplicate inline grid stream for this camera so we don't open two concurrent Caltrans streams
+    if (state.modalPausedCardCamId && state.modalPausedCardCamId !== cam.id) {
+      resumePausedCardStream();
+    }
+    if (state.activeCardStreams.has(cam.id)) {
+      stopCardStream(cam.id);
+      state.modalPausedCardCamId = cam.id;
+      const card = document.querySelector(`.cam-card[data-cam-id="${cam.id}"]`);
+      if (card) {
+        card.querySelector('.cam-video')?.classList.add('hidden');
+        card.querySelector('.cam-img')?.classList.remove('hidden');
+        card.querySelector(`[data-live-badge="${cam.id}"]`)?.classList.add('hidden');
+        card.querySelector(`[data-connecting-badge="${cam.id}"]`)?.classList.add('hidden');
+        const btn = card.querySelector(`[data-card-stream="${cam.id}"]`);
+        if (btn) {
+          btn.classList.remove('active-stream');
+          btn.textContent = '▶ LIVE';
+        }
+      }
+    }
+
+    // Show crisp snapshot behind connecting overlay until the HLS video is actually ready
+    refreshModalSnapshot();
+    dom.modalSnapshotImg.classList.remove('hidden');
+    dom.modalVideoEl.classList.add('hidden');
     dom.modalStageOverlay.textContent = 'Connecting to Caltrans live HLS video stream…';
     dom.modalStageOverlay.classList.remove('hidden');
-    dom.modalModeStatus.textContent = 'Streaming live HLS video from Caltrans';
+    dom.modalModeStatus.textContent = 'Connecting to live HLS video from Caltrans…';
 
-    attachHlsStream(dom.modalVideoEl, cam.streamingVideoURL, {
+    const requestedCamId = cam.id;
+    state.modalStreamHandle = attachHlsStream(dom.modalVideoEl, cam.streamingVideoURL, {
       compactBuffer: false,
       onReady: (hls) => {
+        if (state.modalCameraId !== requestedCamId || state.modalMode !== 'video') {
+          hls?.destroy();
+          return;
+        }
         state.modalHls = hls;
+        dom.modalSnapshotImg.classList.add('hidden');
+        dom.modalVideoEl.classList.remove('hidden');
         dom.modalStageOverlay.classList.add('hidden');
+        dom.modalModeStatus.textContent = 'Streaming live HLS video from Caltrans';
       },
       onError: (msg) => {
-        dom.modalStageOverlay.textContent = msg;
+        if (state.modalCameraId !== requestedCamId || state.modalMode !== 'video') return;
+        dom.modalVideoEl.classList.add('hidden');
+        dom.modalSnapshotImg.classList.remove('hidden');
+        dom.modalModeStatus.textContent = 'Caltrans stream unavailable · snapshot shown';
+        dom.modalStageOverlay.innerHTML = `
+          <div>${escapeHtml(msg)}</div>
+          <div class="stage-overlay-actions">
+            <button type="button" class="btn-primary-sm" data-modal-retry-stream>↻ Retry Live Stream</button>
+            <button type="button" class="icon-btn" data-modal-fallback-snap>View Snapshot</button>
+          </div>
+        `;
         dom.modalStageOverlay.classList.remove('hidden');
+        dom.modalStageOverlay.querySelector('[data-modal-retry-stream]')?.addEventListener('click', () => {
+          setModalMode('video');
+        });
+        dom.modalStageOverlay.querySelector('[data-modal-fallback-snap]')?.addEventListener('click', () => {
+          setModalMode('snapshot');
+        });
       }
     });
   } else if (mode === 'timelapse') {
