@@ -30,7 +30,7 @@ const OUT_GLOBAL_RE =
   /\b(bay\s*bridge|san\s*francisco|solano|shasta|mccloud|siskiyou|plumas|sattley|sierraville|woodland|north\s*sac|south\s*sac|west\s*sac|east\s*sac|norwood|madison|causeway|richards\s*blvd|mather\s*field|sunrise\s*blvd|zinfandel|harbor\s*blvd|26th\s*st|sr-?4\b|big\s*trees|mt\s*reba|arnold|monitor\s*pass|emerald\s*bay|bliss\s*state|bliss\s*park|ebrights|marysville|sr-?20|sr-?99|i-?5\b)\b/i;
 
 const TRUCK_ONLY_RE =
-  /\b(tractor[/\s-]semi(?:trailer)?|semi'?s|big\s*rig|double\s*trailer|commercial\s*(veh|truck)|(?:still\s+)?holding\s+trucks\b|trucks?\s*(being\s*turned|screened|(?:at\s+)?maximum|max|prohibited|brake\s*check|to\s*be\s*turned)|permit\s*loads?)\b/i;
+  /\b(tractor[/\s-](?:semi(?:trailer)?|trlr|trailer)|semi'?s|big\s*rig|double\s*trailer|commercial\s*(veh|truck)|(?:still\s+)?holding\s+trucks\b|trucks?\s*(?:screens?|being\s*turned|screened|(?:at\s+)?maximum|max|prohibited|brake\s*check|to\s*be\s*turned)|permit\s*loads?)\b/i;
 
 function isTruckOnlyUpdate(text) {
   const s = String(text || '');

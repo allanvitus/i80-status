@@ -458,20 +458,27 @@ function evaluateCorridorDirection(corridorId, order, ccByCorridor, lcsByCorrido
       const span = lcs.endName && lcs.endName !== lcs.beginName ? `${lcs.beginName} to ${lcs.endName}` : lcs.beginName;
       closures.push({ source: 'lcs', route: lcs.route, severity: 'full', beginMP: lcs.beginMP, title: `${lcs.route} FULL CLOSURE (${span})`, detail: `${lcs.route} closed: ${span}` });
     });
+  const nowMinPacific = sortableToMinutes(
+    new Date(Date.now() - 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
+  );
   parseChinClosures(roadsRoutes, corridorId)
     .filter((item) => matchesTravelDirection(item.route, item.direction, order, corridorId))
     .forEach((item) => {
-      const chinMin = sortableToMinutes(parseChinTimestampToSortable(item.detail));
-      if (chinMin !== null) {
-        const routeCCs = allDirCC.filter((cc) => cc.route === item.route);
-        const hasLiveClosedCC = routeCCs.some((cc) => cc.isClosed);
-        const hasLiveFullLcs = closures.some((c) => c.source === 'lcs' && c.route === item.route);
+      const routeCCs = allDirCC.filter((cc) => cc.route === item.route);
+      const hasLiveClosedCC = routeCCs.some((cc) => cc.isClosed);
+      const hasLiveFullLcs = closures.some((c) => c.source === 'lcs' && c.route === item.route);
+      if (routeCCs.length > 0 && !hasLiveClosedCC && !hasLiveFullLcs) {
+        const chinMin = sortableToMinutes(parseChinTimestampToSortable(item.detail));
         const newestCC = routeCCs.reduce((best, cc) => {
           const m = sortableToMinutes(cc.updated);
           return m !== null && (best === null || m > best) ? m : best;
         }, null);
-        if (!hasLiveClosedCC && !hasLiveFullLcs && newestCC !== null && newestCC >= chinMin + 15) {
-          return; // Superseded by newer live Caltrans CC status
+        const isFreshTimestampedChin =
+          chinMin !== null &&
+          (newestCC === null || chinMin > newestCC) &&
+          (nowMinPacific === null || Math.abs(nowMinPacific - chinMin) <= 180);
+        if (!isFreshTimestampedChin) {
+          return; // Unconfirmed/stale legacy CHIN text contradicted by live QuickMap/CC checkpoints
         }
       }
       closures.push(item);

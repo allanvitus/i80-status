@@ -131,30 +131,39 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
     });
 
   // 3. Add CHIN bulletins for active direction (filter truck-only unless Truck Info is ON)
-  // Reconcile stale CHIN closures: if a CHIN closure has an explicit timestamp (e.g. "at 1332 hrs on 12/31/26"),
-  // live Caltrans CC has zero RC checkpoints & LCS has zero full closures on that route+direction, AND live CC
-  // was updated >= 15 min AFTER that CHIN timestamp, demote it to 'stale' so a stale text line never falsely
-  // marks a reopened highway as CLOSED.
+  // Reconcile legacy CHIN text against authoritative live Caltrans CWWP2 (CC + LCS / QuickMap):
+  // When live CC checkpoints exist for that route+direction and ALL report open (zero RC) with zero
+  // active full LCS closures, only trust a CHIN closure as blocking if it carries an explicit timestamp
+  // strictly newer than the latest CC update (and <= 3h old). Stale or untimestamped zombie CHIN text
+  // (such as Caltrans stripping the timestamp off an old closure hours after reopening) is demoted to
+  // 'stale' (CHIN NOTICE in the drawer) so it never falsely overrides live QuickMap/CC status.
+  const nowMinPacific = sortableToMinutes(
+    new Date(Date.now() - 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
+  );
   parseChinClosures(roadsData, corridorId)
     .filter((item) => matchesTravelDirection(item.route, item.direction, order, corridorId))
     .filter((item) => state.showTruckInfo || item.severity !== 'truck')
     .forEach((item) => {
       if (item.severity === 'full') {
-        const chinMin = sortableToMinutes(parseChinTimestampToSortable(item.detail));
-        if (chinMin !== null) {
-          const routeCCs = allDirCC.filter((cc) => cc.route === item.route);
-          const hasLiveClosedCC = routeCCs.some((cc) => cc.isClosed);
-          const hasLiveFullLcs = closures.some((c) => c.source === 'Caltrans LCS' && c.route === item.route && c.severity === 'full');
+        const routeCCs = allDirCC.filter((cc) => cc.route === item.route);
+        const hasLiveClosedCC = routeCCs.some((cc) => cc.isClosed);
+        const hasLiveFullLcs = closures.some((c) => c.source === 'Caltrans LCS' && c.route === item.route && c.severity === 'full');
+        if (routeCCs.length > 0 && !hasLiveClosedCC && !hasLiveFullLcs) {
+          const chinMin = sortableToMinutes(parseChinTimestampToSortable(item.detail));
           const newestCC = routeCCs.reduce((best, cc) => {
             const m = sortableToMinutes(cc.updated);
             return m !== null && (best === null || m > best) ? m : best;
           }, null);
-          if (!hasLiveClosedCC && !hasLiveFullLcs && newestCC !== null && newestCC >= chinMin + 15) {
+          const isFreshTimestampedChin =
+            chinMin !== null &&
+            (newestCC === null || chinMin > newestCC) &&
+            (nowMinPacific === null || Math.abs(nowMinPacific - chinMin) <= 180);
+          if (!isFreshTimestampedChin) {
             closures.push({
               ...item,
               severity: 'stale',
-              title: `${item.route} Stale CHIN Closure Notice`,
-              detail: `${item.detail} (Superseded by newer live Caltrans CC status — highway appears reopened.)`
+              title: `${item.route} Unconfirmed CHIN Notice`,
+              detail: `${item.detail} (Live Caltrans QuickMap/CC checkpoints show this route open — legacy CHIN text may be stale; verify on cameras.)`
             });
             return;
           }
