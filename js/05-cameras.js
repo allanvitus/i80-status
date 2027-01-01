@@ -233,10 +233,11 @@ function startAllVisibleCardStreams() {
           } else if (state.activeCardStreams.has(camId)) {
             stopCardStream(camId);
             card.querySelector('.cam-video')?.classList.add('hidden');
+            card.querySelector('.cam-video')?.classList.remove('cam-video-loading');
             card.querySelector('.cam-img')?.classList.remove('hidden');
             card.querySelector(`[data-live-badge="${camId}"]`)?.classList.add('hidden');
             card.querySelector(`[data-connecting-badge="${camId}"]`)?.classList.add('hidden');
-            btn.classList.remove('active-stream');
+            btn.classList.remove('active-stream', 'connecting-stream');
             btn.textContent = '▶ LIVE';
           }
         });
@@ -274,27 +275,34 @@ function syncAllCardButtonsToSnapshot() {
     const connBadge = card.querySelector(`[data-connecting-badge="${camId}"]`);
     const btn = card.querySelector(`[data-card-stream="${camId}"]`);
     video?.classList.add('hidden');
+    video?.classList.remove('cam-video-loading');
     img?.classList.remove('hidden');
     liveBadge?.classList.add('hidden');
     connBadge?.classList.add('hidden');
     if (btn) {
-      btn.classList.remove('active-stream');
+      btn.classList.remove('active-stream', 'connecting-stream');
       btn.textContent = '▶ LIVE';
     }
   });
 }
 
 function toggleCardLiveStream(camId, btn) {
-  if (state.activeCardStreams.has(camId)) {
+  const existing = state.activeCardStreams.get(camId);
+  if (existing) {
+    // Prevent accidental rapid double-tap from canceling a stream that just started connecting
+    if (existing.connecting && Date.now() - (existing.startedAt || 0) < 900) {
+      return;
+    }
     stopCardStream(camId);
     const card = document.querySelector(`.cam-card[data-cam-id="${camId}"]`);
     if (card) {
       card.querySelector('.cam-video')?.classList.add('hidden');
+      card.querySelector('.cam-video')?.classList.remove('cam-video-loading');
       card.querySelector('.cam-img')?.classList.remove('hidden');
       card.querySelector(`[data-live-badge="${camId}"]`)?.classList.add('hidden');
       card.querySelector(`[data-connecting-badge="${camId}"]`)?.classList.add('hidden');
     }
-    btn.classList.remove('active-stream');
+    btn.classList.remove('active-stream', 'connecting-stream');
     btn.textContent = '▶ LIVE';
     return;
   }
@@ -313,10 +321,30 @@ function startCardStream(camId, btn, autoReconnect) {
   const connBadge = card.querySelector(`[data-connecting-badge="${camId}"]`);
   const statusTag = card.querySelector(`[data-status-tag="${camId}"]`);
 
-  connBadge?.classList.remove('hidden');
-  btn.textContent = '…';
+  // Keep <video> in layout (opacity: 0 behind snapshot) so mobile Chrome/Safari never reject play() on display:none
+  video.muted = true;
+  video.playsInline = true;
+  video.classList.remove('hidden');
+  video.classList.add('cam-video-loading');
 
-  state.activeCardStreams.set(camId, { hls: null, video });
+  connBadge?.classList.remove('hidden');
+  btn.classList.add('connecting-stream');
+  btn.textContent = '… LIVE';
+
+  const startedAt = Date.now();
+  state.activeCardStreams.set(camId, { hls: null, cancel: null, video, connecting: true, startedAt });
+
+  const revealVideo = () => {
+    if (!state.activeCardStreams.has(camId)) return;
+    video.classList.remove('cam-video-loading', 'hidden');
+    img.classList.add('hidden');
+    connBadge?.classList.add('hidden');
+    liveBadge?.classList.remove('hidden');
+    btn.classList.remove('connecting-stream');
+    btn.classList.add('active-stream');
+    btn.textContent = '■ LIVE';
+    if (statusTag) statusTag.textContent = 'Streaming live HLS';
+  };
 
   const streamHandle = attachHlsStream(video, cam.streamingVideoURL, {
     compactBuffer: true,
@@ -326,22 +354,34 @@ function startCardStream(camId, btn, autoReconnect) {
         return;
       }
       const existing = state.activeCardStreams.get(camId);
-      state.activeCardStreams.set(camId, { hls: hlsInstance, cancel: existing?.cancel || streamHandle.cancel, video });
-      connBadge?.classList.add('hidden');
-      img.classList.add('hidden');
+      state.activeCardStreams.set(camId, {
+        hls: hlsInstance,
+        cancel: existing?.cancel || streamHandle.cancel,
+        video,
+        connecting: false,
+        startedAt
+      });
       video.classList.remove('hidden');
-      liveBadge?.classList.remove('hidden');
-      btn.classList.add('active-stream');
-      btn.textContent = '■ LIVE';
-      if (statusTag) statusTag.textContent = 'Streaming live HLS';
+      if (video.readyState >= 2) {
+        revealVideo();
+      } else {
+        const fallbackTimer = setTimeout(revealVideo, 700);
+        const onFrame = () => {
+          clearTimeout(fallbackTimer);
+          revealVideo();
+        };
+        video.addEventListener('playing', onFrame, { once: true });
+        video.addEventListener('loadeddata', onFrame, { once: true });
+      }
     },
     onError: () => {
       stopCardStream(camId);
       connBadge?.classList.add('hidden');
       liveBadge?.classList.add('hidden');
       video.classList.add('hidden');
+      video.classList.remove('cam-video-loading');
       img.classList.remove('hidden');
-      btn.classList.remove('active-stream');
+      btn.classList.remove('active-stream', 'connecting-stream');
       btn.textContent = '▶ LIVE';
       if (statusTag) statusTag.textContent = 'Snapshot fallback (stream offline)';
 
@@ -360,7 +400,10 @@ function startCardStream(camId, btn, autoReconnect) {
       }
     }
   });
-  state.activeCardStreams.set(camId, { hls: null, cancel: streamHandle.cancel, video });
+  const currentEntry = state.activeCardStreams.get(camId);
+  if (currentEntry) {
+    currentEntry.cancel = streamHandle.cancel;
+  }
 }
 
 function stopCardStream(camId) {
@@ -537,17 +580,27 @@ function attachHlsStream(videoEl, rawStreamUrl, { compactBuffer = false, onReady
       activeHls = hls;
       hls.loadSource(resolvedUrl);
       hls.attachMedia(videoEl);
+      const ensurePlay = () => {
+        if (cancelled) return;
+        videoEl.muted = true;
+        videoEl.playsInline = true;
+        const p = videoEl.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      };
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
         if (cancelled) {
           hls.destroy();
           return;
         }
-        videoEl.muted = true;
-        videoEl.play().catch(() => {});
+        // Reveal video BEFORE calling play() so mobile Chrome/Safari never block playback on display:none
         if (!readyFired) {
           readyFired = true;
           onReady?.(hls);
         }
+        ensurePlay();
+        videoEl.addEventListener('canplay', () => {
+          if (!cancelled && videoEl.paused) ensurePlay();
+        }, { once: true });
       });
       hls.on(window.Hls.Events.ERROR, async (_evt, data) => {
         if (cancelled || !data.fatal) return;
@@ -571,12 +624,26 @@ function attachHlsStream(videoEl, rawStreamUrl, { compactBuffer = false, onReady
         }
       });
     } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+      const ensureNativePlay = () => {
+        if (cancelled) return;
+        videoEl.muted = true;
+        videoEl.playsInline = true;
+        const p = videoEl.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      };
+      videoEl.muted = true;
+      videoEl.playsInline = true;
       videoEl.src = resolvedUrl;
       videoEl.addEventListener('loadedmetadata', () => {
         if (cancelled) return;
-        videoEl.muted = true;
-        videoEl.play().catch(() => {});
-        onReady?.(null);
+        if (!readyFired) {
+          readyFired = true;
+          onReady?.(null);
+        }
+        ensureNativePlay();
+      }, { once: true });
+      videoEl.addEventListener('canplay', () => {
+        if (!cancelled && videoEl.paused) ensureNativePlay();
       }, { once: true });
       videoEl.addEventListener('error', () => {
         if (!cancelled) onError?.('Live stream temporarily unavailable for this camera.');

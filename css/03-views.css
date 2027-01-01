@@ -71,6 +71,13 @@
   transition: opacity 0.25s ease;
 }
 
+.cam-video.cam-video-loading {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .cam-img.loading {
   opacity: 0.45;
 }
@@ -203,9 +210,11 @@
 .cam-action-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.28rem;
-  min-height: 26px;
-  padding: 0.22rem 0.54rem;
+  min-height: 28px;
+  min-width: 58px;
+  padding: 0.22rem 0.56rem;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(11, 17, 23, 0.84);
@@ -214,9 +223,16 @@
   font-size: 0.68rem;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
   backdrop-filter: blur(6px);
   white-space: nowrap;
   transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.cam-action-pill.connecting-stream {
+  background: rgba(14, 165, 233, 0.24);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #7dd3fc;
 }
 
 .cam-action-pill.active-stream {
@@ -928,9 +944,10 @@ kbd {
     font-size: 1.02rem;
   }
   .cam-action-pill {
-    min-height: 32px;
-    padding: 0.28rem 0.6rem;
-    font-size: 0.71rem;
+    min-height: 36px;
+    min-width: 68px;
+    padding: 0.3rem 0.66rem;
+    font-size: 0.72rem;
   }
   .chip {
     min-height: 38px;
