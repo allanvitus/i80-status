@@ -783,7 +783,7 @@ function renderStormGapView() {
 
   if (cached.error || !cached.forecastJson) {
     if (container) {
-      container.innerHTML = `<div class="sg-loading">Forecast temporarily unavailable (${escapeHtml(cached.error || 'network error')}). Live Caltrans cameras &amp; closures remain active in Live Now.</div>`;
+      container.innerHTML = `<div class="sg-loading">Forecast temporarily unavailable (${escapeHtml(cached.error || 'network error')}). Live Caltrans cameras &amp; closures remain active in Road Conditions.</div>`;
     }
     return;
   }
@@ -994,19 +994,13 @@ function renderStormGapView() {
 
       <div class="sg-controls-grid">
         <div class="sg-control-group">
-          <span class="sg-control-label">I'm heading:</span>
-          <div class="segmented">
-            <button type="button" class="seg-btn ${isEB ? 'active' : ''}" data-sg-dir="eb">Up to Tahoe</button>
-            <button type="button" class="seg-btn ${!isEB ? 'active' : ''}" data-sg-dir="wb">Home from Tahoe</button>
-          </div>
-        </div>
-        <div class="sg-control-group">
           <span class="sg-control-label">Plan to avoid:</span>
           <div class="segmented">
             <button type="button" class="seg-btn ${analysis.avoidMode === 'closures' ? 'active' : ''}" data-sg-avoid="closures">Closures</button>
             <button type="button" class="seg-btn ${analysis.avoidMode === 'chains' ? 'active' : ''}" data-sg-avoid="chains">Chain controls too</button>
           </div>
         </div>
+        <span class="sg-dir-context-pill">${isEB ? 'Up to Tahoe · Departures from Redwood City' : 'Home from Tahoe · Departures to Redwood City'}</span>
       </div>
 
       <div class="sg-headline-block">
@@ -1039,10 +1033,7 @@ function renderStormGapView() {
     </div>
   `;
 
-  // Bind interactive controls inside the Go-Window view
-  container.querySelectorAll('[data-sg-dir]').forEach((btn) => {
-    btn.addEventListener('click', () => setTravelDirection(btn.dataset.sgDir));
-  });
+  // Bind interactive controls inside the Travel Window Optimization view
   container.querySelectorAll('[data-sg-avoid]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.avoidMode = btn.dataset.sgAvoid === 'chains' ? 'chains' : 'closures';

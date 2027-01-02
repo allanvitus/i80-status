@@ -879,21 +879,42 @@
 .hero-gowindow-pill .sg-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 .hero-gowindow-pill .sg-chevron { opacity: 0.7; }
 .sg-tone-clear { background: var(--highway-green-bg); color: var(--highway-green); box-shadow: none; }
-.sg-tone-clear .sg-dot { background: var(--highway-green); }
-.sg-tone-gap { background: var(--amber-bg); color: var(--amber); box-shadow: none; }
-.sg-tone-gap .sg-dot { background: var(--amber); }
+.sg-tone-clear .sg-dot { background: var(--sg-clear-bar); }
+.sg-tone-gap { background: var(--sg-gap-bg); color: var(--sg-gap-text); box-shadow: none; }
+.sg-tone-gap .sg-dot { background: var(--sg-gap-bar); }
 .sg-tone-closure { background: var(--danger-bg); color: var(--danger); box-shadow: none; }
-.sg-tone-closure .sg-dot { background: var(--danger); }
+.sg-tone-closure .sg-dot { background: var(--sg-closure-bar); }
+
+/* Master Trip Control Deck: Direction + Mode Tabs right under NWS Warning Banner */
+.trip-control-deck {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
+.trip-control-deck .hero-direction-wrap {
+  flex: 1 1 360px;
+}
+
+.trip-control-deck .direction-chips {
+  display: grid;
+  width: 100%;
+  background: var(--bg-card);
+  box-shadow: var(--highlight-top), inset 0 0 0 1px var(--border), var(--shadow-sm);
+}
 
 .page-mode-tabs {
   display: inline-grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-self: flex-start;
+  grid-template-columns: auto auto;
+  align-self: stretch;
   background: var(--bg-card);
-  box-shadow: var(--highlight-top), inset 0 0 0 1px var(--border);
+  box-shadow: var(--highlight-top), inset 0 0 0 1px var(--border), var(--shadow-sm);
   border-radius: var(--radius-md);
   padding: 4px;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .page-mode-btn {
@@ -901,14 +922,14 @@
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  height: 36px;
-  padding: 0 1rem;
+  min-height: 46px;
+  padding: 0 1.05rem;
   border: none;
   border-radius: 9px;
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-sans);
-  font-size: 0.83rem;
+  font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -990,18 +1011,29 @@
 
 .sg-stat-chip strong { color: var(--text); font-weight: 700; }
 .sg-stat-chip .sg-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-.sg-chip-open .sg-dot { background: var(--highway-green); }
-.sg-chip-chains .sg-dot { background: var(--amber); }
+.sg-chip-open .sg-dot { background: var(--sg-clear-bar); }
+.sg-chip-chains .sg-dot { background: var(--sg-gap-bar); }
 .sg-chip-closed { background: var(--danger-bg); color: var(--danger); }
-.sg-chip-closed .sg-dot { background: var(--danger); }
+.sg-chip-closed .sg-dot { background: var(--sg-closure-bar); }
 
 .sg-controls-grid {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.65rem 1.2rem;
+  justify-content: space-between;
+  gap: 0.55rem 1rem;
   padding-bottom: 0.85rem;
   border-bottom: 0.5px solid var(--border);
+}
+
+.sg-dir-context-pill {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-inset);
+  padding: 0.28rem 0.68rem;
+  border-radius: var(--radius-pill);
+  line-height: 1.3;
 }
 
 .sg-control-group {
@@ -1065,7 +1097,7 @@
 }
 
 .sg-phase-clear { color: var(--highway-green); }
-.sg-phase-gap { color: var(--amber); }
+.sg-phase-gap { color: var(--sg-gap-text); }
 .sg-phase-closure { color: var(--danger); }
 
 .sg-bars-grid {
@@ -1084,9 +1116,9 @@
   transition: transform 0.12s var(--ease-ios), opacity 0.12s ease;
 }
 
-.sg-bar-clear { background: var(--highway-green); }
-.sg-bar-gap { background: var(--amber); }
-.sg-bar-closure { background: var(--danger); }
+.sg-bar-clear { background: var(--sg-clear-bar); }
+.sg-bar-gap { background: var(--sg-gap-bar); }
+.sg-bar-closure { background: var(--sg-closure-bar); }
 .sg-bar:hover,
 .sg-bar.is-selected {
   transform: scaleY(1.14);
@@ -1153,9 +1185,9 @@
 }
 
 .sg-timeline-step:last-child .sg-step-line { display: none; }
-.sg-step-clear .sg-step-dot, .sg-step-clear .sg-step-line { background: var(--highway-green); }
-.sg-step-gap .sg-step-dot, .sg-step-gap .sg-step-line { background: var(--amber); }
-.sg-step-closure .sg-step-dot, .sg-step-closure .sg-step-line { background: var(--danger); }
+.sg-step-clear .sg-step-dot, .sg-step-clear .sg-step-line { background: var(--sg-clear-bar); }
+.sg-step-gap .sg-step-dot, .sg-step-gap .sg-step-line { background: var(--sg-gap-bar); }
+.sg-step-closure .sg-step-dot, .sg-step-closure .sg-step-line { background: var(--sg-closure-bar); }
 
 .sg-step-body {
   padding-bottom: 1.15rem;
@@ -1181,7 +1213,7 @@
   letter-spacing: -0.015em;
 }
 .sg-step-clear .sg-step-title { color: var(--highway-green); }
-.sg-step-gap .sg-step-title { color: var(--amber); }
+.sg-step-gap .sg-step-title { color: var(--sg-gap-text); }
 .sg-step-closure .sg-step-title { color: var(--danger); }
 
 .sg-step-desc {
@@ -1243,8 +1275,8 @@
 }
 
 .sg-agree-pill.is-diff {
-  background: var(--amber-bg);
-  color: var(--amber);
+  background: var(--sg-gap-bg);
+  color: var(--sg-gap-text);
 }
 
 .sg-closure-callout {
@@ -1315,9 +1347,9 @@
 .sg-day-date span { font-size: 0.71rem; color: var(--text-muted); }
 
 .sg-day-dot { width: 9px; height: 9px; border-radius: 50%; }
-.sg-dot-clear { background: var(--highway-green); }
-.sg-dot-gap { background: var(--amber); }
-.sg-dot-closure { background: var(--danger); }
+.sg-dot-clear { background: var(--sg-clear-bar); }
+.sg-dot-gap { background: var(--sg-gap-bar); }
+.sg-dot-closure { background: var(--sg-closure-bar); }
 
 .sg-day-main {
   display: flex;
@@ -1347,19 +1379,36 @@
 }
 
 @media (max-width: 960px) {
+  .trip-control-deck {
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .trip-control-deck .hero-direction-wrap {
+    flex: none;
+    width: 100%;
+  }
+  .page-mode-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .storm-gap-layout {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 640px) {
-  .page-mode-tabs {
-    width: 100%;
-    display: grid;
-  }
   .page-mode-btn {
-    padding: 0 0.55rem;
-    font-size: 0.79rem;
+    min-height: 42px;
+    padding: 0.32rem 0.5rem;
+    font-size: 0.76rem;
+    line-height: 1.2;
+    gap: 0.3rem;
+    white-space: normal;
+    text-align: center;
+  }
+  .mode-tab-badge {
+    display: none !important;
   }
   .sg-top-card,
   .sg-daily-card {

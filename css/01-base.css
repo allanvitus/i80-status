@@ -46,6 +46,13 @@
   --danger-bg: rgba(255, 69, 58, 0.13);
   --summit-ice: #8cc8ff;
 
+  /* Travel Window Chart Semantic Tokens (crisp green / golden-yellow / crimson separation) */
+  --sg-clear-bar: #30d158;
+  --sg-gap-bar: #facc15;
+  --sg-gap-text: #facc15;
+  --sg-gap-bg: rgba(250, 204, 21, 0.14);
+  --sg-closure-bar: #ff453a;
+
   /* Dynamic Atmospheric Status Wash (subtle Apple Weather / Flighty horizon glow) */
   --atmosphere-grad: radial-gradient(ellipse 85% 42% at 50% -12%, rgba(77, 163, 255, 0.10), transparent 72%);
 
@@ -126,6 +133,13 @@
   --danger-solid: #c81e1e;
   --danger-bg: rgba(200, 30, 30, 0.10);
   --summit-ice: #0066cc;
+
+  /* Daylight Travel Window Chart Tokens — vivid golden yellow clearly distinct from red */
+  --sg-clear-bar: #16a34a;
+  --sg-gap-bar: #eab308;
+  --sg-gap-text: #a16207;
+  --sg-gap-bg: rgba(234, 179, 8, 0.18);
+  --sg-closure-bar: #dc2626;
 
   --atmosphere-grad: none;
 
@@ -210,10 +224,20 @@ a:focus-visible,
   position: sticky;
   top: 0;
   z-index: 50;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   background: var(--bg-glass);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-bottom: 0.5px solid var(--border);
+}
+
+/* Guarantee clearance below iPadOS/iOS status bar (clock, Wi-Fi, battery) in Home Screen standalone mode */
+@media (display-mode: standalone) {
+  .topbar {
+    padding-top: max(env(safe-area-inset-top, 0px), 24px);
+  }
 }
 
 .topbar-inner {

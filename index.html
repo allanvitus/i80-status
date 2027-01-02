@@ -7,7 +7,7 @@
   <meta name="description" content="Live Caltrans traffic cameras, HLS video streams, elevation profiles, chain controls, road closures, and CHP updates for I-80 (Colfax to Kings Beach), US-50 (Placerville to Heavenly), SR-88 (Jackson to Kirkwood), and SR-89 (Luther Pass)." />
   <meta name="theme-color" content="#050507" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="TahoeRoads" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
@@ -174,6 +174,36 @@
     <!-- Official NOAA/NWS Active Winter Storm Warning / Watch Banner -->
     <div id="nwsAlertBanner" class="nws-alert-banner hidden" role="status"></div>
 
+    <!-- Master Trip Control Deck: Direction (EB/WB) + Primary Mode Tabs (drives everything below) -->
+    <section class="trip-control-deck" aria-label="Travel direction and view selection">
+      <div class="hero-direction-wrap" aria-label="Travel Direction">
+        <div class="direction-chips" role="group" aria-label="Select Travel Direction">
+          <button type="button" class="dir-chip active" data-order="eb" aria-pressed="true" title="Eastbound (auto-selects Eastbound cameras)">
+            <span class="dir-chip-tag" id="dirBtnTagEB">Eastbound · To Tahoe</span>
+            <span class="dir-chip-route route-full" id="dirBtnRouteEB">Colfax → Kings Beach</span>
+            <span class="dir-chip-route route-short" id="dirBtnRouteEBShort">Colfax → Kings Beach</span>
+          </button>
+          <button type="button" class="dir-chip" data-order="wb" aria-pressed="false" title="Westbound (auto-selects Westbound cameras)">
+            <span class="dir-chip-tag" id="dirBtnTagWB">Westbound · From Tahoe</span>
+            <span class="dir-chip-route route-full" id="dirBtnRouteWB">Kings Beach → Colfax</span>
+            <span class="dir-chip-route route-short" id="dirBtnRouteWBShort">Kings Beach → Colfax</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="page-mode-tabs" role="tablist" aria-label="Dashboard mode">
+        <button type="button" class="page-mode-btn active" data-page-mode="live" role="tab" aria-selected="true">
+          <span>Road Conditions</span>
+        </button>
+        <button type="button" class="page-mode-btn" data-page-mode="forecast" role="tab" aria-selected="false">
+          <span>Travel Window Optimization</span>
+          <span id="goWindowTabBadge" class="mode-tab-badge hidden"></span>
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 1: Road Conditions (Hero Verdict, Route Legs, Live Cameras, Map, Elevation, Conditions & Updates) -->
+    <div id="liveNowPane" class="page-pane">
     <!-- ONE Unified Flighty-Style Hero Trip Verdict Card -->
     <section id="routeStatusStrip" class="hero-verdict-card" aria-label="Active corridor status and route monitor">
       <div class="hero-top-row">
@@ -183,7 +213,7 @@
               <span class="status-dot"></span>
               <span class="status-pill-text">Checking…</span>
             </button>
-            <button id="heroGoWindowPill" class="hero-gowindow-pill hidden" type="button" title="Open 36-Hour Go Window & 5-Day Forecast"></button>
+            <button id="heroGoWindowPill" class="hero-gowindow-pill hidden" type="button" title="Open Travel Window Optimization"></button>
             <span id="truckActivePill" class="truck-active-pill hidden">Trucks ON</span>
           </div>
           <h1 class="hero-verdict-title" id="heroVerdictTitle">Checking live pass conditions…</h1>
@@ -192,22 +222,6 @@
             <span class="dot dot-elev">·</span>
             <span id="headerElevSummary">2,414 ft → 7,221 ft Summit → 6,250 ft Lake</span>
           </p>
-        </div>
-
-        <!-- Integrated 1-Tap Trip Direction Segmented Control -->
-        <div class="hero-direction-wrap" aria-label="Travel Direction">
-          <div class="direction-chips" role="group" aria-label="Select Travel Direction">
-            <button type="button" class="dir-chip active" data-order="eb" aria-pressed="true" title="Eastbound (auto-selects Eastbound cameras)">
-              <span class="dir-chip-tag" id="dirBtnTagEB">Eastbound · To Tahoe</span>
-              <span class="dir-chip-route route-full" id="dirBtnRouteEB">Colfax → Kings Beach</span>
-              <span class="dir-chip-route route-short" id="dirBtnRouteEBShort">Colfax → Kings Beach</span>
-            </button>
-            <button type="button" class="dir-chip" data-order="wb" aria-pressed="false" title="Westbound (auto-selects Westbound cameras)">
-              <span class="dir-chip-tag" id="dirBtnTagWB">Westbound · From Tahoe</span>
-              <span class="dir-chip-route route-full" id="dirBtnRouteWB">Kings Beach → Colfax</span>
-              <span class="dir-chip-route route-short" id="dirBtnRouteWBShort">Kings Beach → Colfax</span>
-            </button>
-          </div>
         </div>
       </div>
 
@@ -223,19 +237,6 @@
       <div id="connectorStatusBar" class="connector-status-bar hidden" aria-label="Inter-resort connector road status"></div>
     </section>
 
-    <!-- Primary 2-Tab View Switcher: Live Cameras & Status | Go Window · 5-Day -->
-    <div class="page-mode-tabs" role="tablist" aria-label="Dashboard mode">
-      <button type="button" class="page-mode-btn active" data-page-mode="live" role="tab" aria-selected="true">
-        <span>Live Cameras &amp; Status</span>
-      </button>
-      <button type="button" class="page-mode-btn" data-page-mode="forecast" role="tab" aria-selected="false">
-        <span>Go Window · 5-Day</span>
-        <span id="goWindowTabBadge" class="mode-tab-badge hidden"></span>
-      </button>
-    </div>
-
-    <!-- TAB 1: Live Cameras, Map, Elevation, Conditions & CHP Updates -->
-    <div id="liveNowPane" class="page-pane">
     <!-- Calm Camera Section Header & Controls -->
     <section class="toolbar" aria-label="Camera filters and view controls">
       <div class="toolbar-lead">
