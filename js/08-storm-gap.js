@@ -1,8 +1,10 @@
 /* ==========================================================================
-   TahoeRoads · Storm Gap Predictive Go-Window & 5-Day Travel Planner
-   Zero-API-key, CORS-direct feeds (0 Cloudflare quota):
-     - NOAA / NWS Active Alerts (api.weather.gov)
-     - Open-Meteo Multi-Model (NOAA HRRR/GFS gfs_seamless + European ecmwf_ifs025)
+   TahoeRoads · Travel Window Optimization & 5-Day Sierra Pass Planner
+   Zero-API-key, CORS-direct 4-Source Ensemble (0 Cloudflare quota):
+     - NOAA 3 km HRRR / GFS (Open-Meteo gfs_seamless: snow, gusts, solar, visibility, freezing level)
+     - NOAA National Blend of Models (Open-Meteo ncep_nbm_conus)
+     - European ECMWF IFS (Open-Meteo ecmwf_ifs025: snow, road/soil surface temp)
+     - Official NOAA / NWS Meteorologist-Edited Hourly Forecast & Active Alerts (api.weather.gov)
    Supports I-80 (Donner Summit), US-50 (Echo Summit), and SR-88 (Carson Spur)
    ========================================================================== */
 
@@ -15,6 +17,7 @@ const STORM_GAP_PASSES = {
     elevFt: 7221,
     lat: 39.318,
     lon: -120.329,
+    nwsHourlyUrl: 'https://api.weather.gov/gridpoints/STO/87,93/forecast/hourly',
     wbTowns: [
       { name: 'Truckee', offsetMin: 15 },
       { name: 'Palisades Tahoe', offsetMin: 30 },
@@ -37,6 +40,7 @@ const STORM_GAP_PASSES = {
     elevFt: 7377,
     lat: 38.813,
     lon: -120.030,
+    nwsHourlyUrl: 'https://api.weather.gov/gridpoints/STO/94,69/forecast/hourly',
     wbTowns: [
       { name: 'Meyers', offsetMin: 10 },
       { name: 'Heavenly / SLT', offsetMin: 25 },
@@ -58,6 +62,7 @@ const STORM_GAP_PASSES = {
     elevFt: 7990,
     lat: 38.686,
     lon: -120.095,
+    nwsHourlyUrl: 'https://api.weather.gov/gridpoints/STO/90,64/forecast/hourly',
     wbTowns: [
       { name: 'Kirkwood', offsetMin: 10 },
       { name: 'Caples Lake', offsetMin: 15 }
@@ -126,8 +131,9 @@ const DOW_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function formatClock12(h, mi = 0, compact = false) {
-  const suffix = h >= 12 ? (compact ? 'p' : ' PM') : (compact ? 'a' : ' AM');
-  const h12 = h % 12 === 0 ? 12 : h % 12;
+  const h24 = ((h % 24) + 24) % 24;
+  const suffix = h24 >= 12 ? (compact ? 'p' : ' PM') : (compact ? 'a' : ' AM');
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   if (mi > 0) return `${h12}:${String(mi).padStart(2, '0')}${suffix}`;
   return `${h12}${suffix}`;
 }
@@ -180,29 +186,38 @@ async function fetchStormGapData(corridorId, force = false) {
     return stormGapState.inflight[pass.id];
   }
 
+  const elevM = Math.round(pass.elevFt * 0.3048);
   const omUrl =
-    `https://api.open-meteo.com/v1/forecast?latitude=${pass.lat}&longitude=${pass.lon}` +
-    `&hourly=temperature_2m,soil_temperature_0cm,snowfall,snow_depth,precipitation,wind_gusts_10m,shortwave_radiation,weather_code` +
-    `&models=gfs_seamless,ecmwf_ifs025` +
+    `https://api.open-meteo.com/v1/forecast?latitude=${pass.lat}&longitude=${pass.lon}&elevation=${elevM}` +
+    `&hourly=temperature_2m,soil_temperature_0cm,snowfall,snow_depth,precipitation,wind_gusts_10m,shortwave_radiation,visibility,freezing_level_height,weather_code` +
+    `&models=gfs_seamless,ncep_nbm_conus,ecmwf_ifs025` +
     `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch` +
     `&timezone=America%2FLos_Angeles&forecast_days=6`;
-  const nwsUrl = `https://api.weather.gov/alerts/active?point=${pass.lat},${pass.lon}`;
+  const nwsAlertsUrl = `https://api.weather.gov/alerts/active?point=${pass.lat},${pass.lon}`;
+  const nwsHourlyUrl = pass.nwsHourlyUrl || '';
 
   const task = (async () => {
-    const [omRes, nwsRes] = await Promise.allSettled([
+    const [omRes, nwsAlertsRes, nwsHourlyRes] = await Promise.allSettled([
       fetch(omUrl, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Open-Meteo HTTP ${r.status}`)))),
-      fetch(nwsUrl, { cache: 'no-store', headers: { Accept: 'application/geo+json' } }).then((r) => (r.ok ? r.json() : null))
+      fetch(nwsAlertsUrl, { cache: 'no-store', headers: { Accept: 'application/geo+json' } }).then((r) => (r.ok ? r.json() : null)),
+      nwsHourlyUrl
+        ? fetch(nwsHourlyUrl, { cache: 'no-store', headers: { Accept: 'application/geo+json' } }).then((r) => (r.ok ? r.json() : null))
+        : Promise.resolve(null)
     ]);
 
     const forecastJson = omRes.status === 'fulfilled' ? omRes.value : null;
-    const nwsAlerts = nwsRes.status === 'fulfilled' && Array.isArray(nwsRes.value?.features)
-      ? parseNwsAlerts(nwsRes.value.features)
+    const nwsAlerts = nwsAlertsRes.status === 'fulfilled' && Array.isArray(nwsAlertsRes.value?.features)
+      ? parseNwsAlerts(nwsAlertsRes.value.features)
+      : [];
+    const nwsHourlyPeriods = nwsHourlyRes.status === 'fulfilled' && Array.isArray(nwsHourlyRes.value?.properties?.periods)
+      ? nwsHourlyRes.value.properties.periods
       : [];
 
     const entry = {
       fetchedAt: Date.now(),
       forecastJson,
       nwsAlerts,
+      nwsHourlyPeriods,
       error: forecastJson ? null : (omRes.reason?.message || 'Unable to load pass weather forecast.')
     };
     stormGapState.cache[pass.id] = entry;
@@ -248,13 +263,34 @@ function parseNwsAlerts(features) {
   return out;
 }
 
-/* ---------- Core Forecast Analysis Engine (Pure, Unit-Testable) ---------- */
+/* ---------- Core Forecast Analysis Engine (4-Source Ensemble, 4-Tier Road Impact) ---------- */
+function buildNwsHourlyMap(periods) {
+  const map = new Map();
+  if (!Array.isArray(periods)) return map;
+  for (const p of periods) {
+    const key = String(p?.startTime || '').slice(0, 16);
+    if (key.length < 16) continue;
+    const text = String(p.shortForecast || '').trim();
+    const pop = Number(p?.probabilityOfPrecipitation?.value ?? 0);
+    map.set(key, {
+      shortForecast: text,
+      pop: Number.isFinite(pop) ? pop : 0,
+      tempF: typeof p.temperature === 'number' ? p.temperature : null,
+      isHeavySnow: /heavy snow|blizzard|snow squall/i.test(text) && pop >= 60,
+      isSnow: /snow|wintry|sleet|freezing/i.test(text) && pop >= 45,
+      isDry: /sunny|clear|fair|mostly cloudy|partly cloudy/i.test(text) && pop <= 20
+    });
+  }
+  return map;
+}
+
 function analyzeStormGapForecast(forecastJson, pass, options = {}) {
   const avoidMode = options.avoidMode === 'chains' ? 'chains' : 'closures';
   const order = options.order === 'wb' ? 'wb' : 'eb';
   const liveBlocked = Boolean(options.liveBlocked);
   const liveChains = Boolean(options.liveChains);
   const liveChainCode = options.liveChainCode || '';
+  const nwsMap = buildNwsHourlyMap(options.nwsHourlyPeriods);
 
   const h = forecastJson?.hourly || {};
   const times = Array.isArray(h.time) ? h.time : [];
@@ -279,68 +315,132 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     const pt = parseLocalIsoParts(times[i]);
     if (!pt) continue;
     const epochMin = partsToPseudoEpochMin(pt);
+    const offsetHr = rawHours.length;
+    const nws = nwsMap.get(times[i].slice(0, 16)) || null;
+
     const gfsSnowRaw = h.snowfall_gfs_seamless?.[i];
+    const nbmSnowRaw = h.snowfall_ncep_nbm_conus?.[i];
     const ecSnowRaw = h.snowfall_ecmwf_ifs025?.[i];
     const hasGfs = typeof gfsSnowRaw === 'number' && Number.isFinite(gfsSnowRaw);
+    const hasNbm = typeof nbmSnowRaw === 'number' && Number.isFinite(nbmSnowRaw);
     const hasEc = typeof ecSnowRaw === 'number' && Number.isFinite(ecSnowRaw);
-    const gfsSnow = hasGfs ? Math.max(0, gfsSnowRaw) : (hasEc ? Math.max(0, ecSnowRaw) : 0);
-    const ecSnow = hasEc ? Math.max(0, ecSnowRaw) : gfsSnow;
-    // Conservative blend so heavy bursts in either model surface clearly
-    const blendedSnow = Math.max(0.55 * gfsSnow + 0.45 * ecSnow, Math.max(gfsSnow, ecSnow) * 0.72);
 
-    const gfsAir = h.temperature_2m_gfs_seamless?.[i];
-    const ecAir = h.temperature_2m_ecmwf_ifs025?.[i];
-    const airF = typeof gfsAir === 'number' ? gfsAir : (typeof ecAir === 'number' ? ecAir : 30);
+    const validSnows = [
+      hasGfs ? Math.max(0, gfsSnowRaw) : null,
+      hasNbm ? Math.max(0, nbmSnowRaw) : null,
+      hasEc ? Math.max(0, ecSnowRaw) : null
+    ].filter((v) => v !== null);
+    const fallbackSnow = validSnows.length > 0 ? validSnows.reduce((a, b) => a + b, 0) / validSnows.length : 0;
+
+    const gfsSnow = hasGfs ? Math.max(0, gfsSnowRaw) : fallbackSnow;
+    const nbmSnow = hasNbm ? Math.max(0, nbmSnowRaw) : fallbackSnow;
+    const ecSnow = hasEc ? Math.max(0, ecSnowRaw) : fallbackSnow;
+
+    // 3-model weighted ensemble:
+    //  - Hours 0-36: HRRR/GFS 40% + NOAA NBM 35% + ECMWF 25% (with top-2 consensus guard against lagging single model)
+    //  - Hours 37+:  NOAA NBM 45% + ECMWF 35% + GFS 20% (highest Day 2-5 Sierra skill)
+    let blendedSnow = 0;
+    if (offsetHr < 36) {
+      const weighted = hasNbm
+        ? (0.40 * gfsSnow + 0.35 * nbmSnow + 0.25 * ecSnow)
+        : (0.55 * gfsSnow + 0.45 * ecSnow);
+      const sorted = [gfsSnow, nbmSnow, ecSnow].sort((a, b) => b - a);
+      const top2Avg = (sorted[0] + sorted[1]) / 2;
+      blendedSnow = hasNbm
+        ? Math.max(weighted, top2Avg * 0.88)
+        : Math.max(weighted, Math.max(gfsSnow, ecSnow) * 0.72);
+    } else {
+      blendedSnow = hasNbm
+        ? (0.45 * nbmSnow + 0.35 * ecSnow + 0.20 * gfsSnow)
+        : (0.50 * gfsSnow + 0.50 * ecSnow);
+    }
+
+    const tempSamples = [
+      h.temperature_2m_gfs_seamless?.[i],
+      h.temperature_2m_ncep_nbm_conus?.[i],
+      h.temperature_2m_ecmwf_ifs025?.[i]
+    ].filter((v) => typeof v === 'number' && Number.isFinite(v));
+    const airF = tempSamples.length > 0
+      ? tempSamples.reduce((a, b) => a + b, 0) / tempSamples.length
+      : (nws?.tempF ?? 30);
 
     const ecGround = h.soil_temperature_0cm_ecmwf_ifs025?.[i];
     const gfsGround = h.soil_temperature_0cm_gfs_seamless?.[i];
     const groundF = typeof ecGround === 'number' ? ecGround : (typeof gfsGround === 'number' ? gfsGround : airF - 2);
 
     const gfsGust = Number(h.wind_gusts_10m_gfs_seamless?.[i] || 0);
+    const nbmGust = Number(h.wind_gusts_10m_ncep_nbm_conus?.[i] || 0);
     const ecGust = Number(h.wind_gusts_10m_ecmwf_ifs025?.[i] || 0);
-    const gustMph = Math.max(gfsGust, ecGust);
+    const gustMph = Math.max(gfsGust, nbmGust, ecGust);
 
     const precipIn = Math.max(
       Number(h.precipitation_gfs_seamless?.[i] || 0),
+      Number(h.precipitation_ncep_nbm_conus?.[i] || 0),
       Number(h.precipitation_ecmwf_ifs025?.[i] || 0)
     );
 
     const gfsSolar = h.shortwave_radiation_gfs_seamless?.[i];
+    const nbmSolar = h.shortwave_radiation_ncep_nbm_conus?.[i];
     const ecSolar = h.shortwave_radiation_ecmwf_ifs025?.[i];
-    const solarWm2 = typeof gfsSolar === 'number' ? gfsSolar : (typeof ecSolar === 'number' ? ecSolar : 0);
+    const solarWm2 = typeof gfsSolar === 'number' ? gfsSolar : (typeof nbmSolar === 'number' ? nbmSolar : (typeof ecSolar === 'number' ? ecSolar : 0));
+
+    // HRRR visibility in miles (Open-Meteo returns feet when precipitation_unit=inch)
+    const visRawFt = h.visibility_gfs_seamless?.[i];
+    const hrrrVisMi = typeof visRawFt === 'number' && Number.isFinite(visRawFt) ? visRawFt / 5280 : null;
+
+    // Freezing level height -> Sierra snow level (~900 ft below 0C level)
+    const frzRawFt = h.freezing_level_height_gfs_seamless?.[i];
+    const snowLevelFt = typeof frzRawFt === 'number' && Number.isFinite(frzRawFt)
+      ? Math.max(0, Math.round((frzRawFt - 900) / 100) * 100)
+      : null;
+
+    // Warm-storm snow-level guard: if snow level is well above pass & air >= 35F, precip is rain, not sticking snow
+    if (snowLevelFt !== null && snowLevelFt > (pass.elevFt || 7200) + 400 && airF >= 35) {
+      blendedSnow = blendedSnow * 0.25;
+    }
 
     // Open-Meteo returns snow_depth in feet when precipitation_unit=inch
     const depthFt = h.snow_depth_gfs_seamless?.[i] ?? h.snow_depth_ecmwf_ifs025?.[i] ?? null;
     const snowDepthIn = typeof depthFt === 'number' && Number.isFinite(depthFt) ? Math.round(depthFt * 12) : null;
 
     rawHours.push({
-      offsetHr: rawHours.length,
+      offsetHr,
       iso: times[i],
       dateKey: times[i].slice(0, 10),
       parts: pt,
       epochMin,
       gfsSnow,
+      nbmSnow,
       ecSnow,
+      hasNbm,
       hasBothModels: hasGfs && hasEc,
+      modelCount: (hasGfs ? 1 : 0) + (hasNbm ? 1 : 0) + (hasEc ? 1 : 0),
       snowIn: blendedSnow,
       airF,
       groundF,
       gustMph,
       precipIn,
       solarWm2,
-      snowDepthIn
+      hrrrVisMi,
+      snowLevelFt,
+      snowDepthIn,
+      nws
     });
   }
 
   if (rawHours.length < 12) return null;
 
-  // Stateful road-surface & chain-control persistence model:
-  // Models real Caltrans behavior: active chains persist through sub-freezing overnight darkness
-  // (refreeze / black ice) until morning solar radiation (>=140 W/m2) or above-freezing temps clear the asphalt.
-  let surfaceSnow = liveBlocked ? 2.4 : liveChains ? 0.55 : 0;
+  // Stateful Sierra road-surface, cold-asphalt chain clearing & 4-tier impact model:
+  //  - clear:   Go Window (Emerald Green) — dry/wet roads, no chains expected
+  //  - gap:     Possible Gap / Chains Likely (Golden Yellow) — light snow, overnight refreeze/ice hold, or plow clearing
+  //  - heavy:   Heavy Snow / Severe Chains (Bold Orange) — 0.55–1.25"/hr snow or NWS Heavy Snow; spinout delays likely
+  //  - closure: Closure Risk (Crimson Red) — extreme dump >=1.25"/hr, whiteout <=0.22 mi, 42+ mph gusts, or live closure
+  let surfaceSnow = liveBlocked ? 2.4 : liveChains ? 0.58 : 0;
   let chainsActive = Boolean(liveChains || liveBlocked);
   let plowClearLagHrs = liveBlocked ? 2 : 0;
   let dryHours = 0;
+  let strongSunHrs = 0;
+  let cumulativeStormSnow = liveBlocked ? 3.5 : 0;
 
   const scoredHours = rawHours.map((hr, idx) => {
     const prev1 = rawHours[Math.max(0, idx - 1)].snowIn;
@@ -348,47 +448,83 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     const rolling3h = hr.snowIn + prev1 + next1;
 
     const freezingSurface = hr.airF <= 31.5 && hr.groundF <= 32.5;
+    const isVeryCold = hr.airF < 24;
     const isStrongSun = hr.solarWm2 >= 140;
+    const isPeakSun = hr.solarWm2 >= 210;
     const isDaylight = hr.solarWm2 >= 50;
+    const activeWhiteout = hr.snowIn >= 0.35 && hr.hrrrVisMi !== null && hr.hrrrVisMi <= 0.22;
 
-    // 1. Raw weather hazard for this hour
-    let rawClosure = false;
-    let rawSnowOrIce = false;
-    if (avoidMode === 'chains') {
-      rawClosure = hr.snowIn >= 0.45 || rolling3h >= 1.5 || (hr.gustMph >= 48 && hr.snowIn >= 0.15);
-      rawSnowOrIce = hr.snowIn >= 0.03 || (hr.precipIn >= 0.02 && hr.groundF <= 33) || hr.gustMph >= 35;
-    } else {
-      rawClosure = hr.snowIn >= 0.72 || rolling3h >= 2.1 || (hr.gustMph >= 55 && hr.snowIn >= 0.25);
-      rawSnowOrIce = hr.snowIn >= 0.1 || rolling3h >= 0.38 || (hr.precipIn >= 0.03 && hr.groundF <= 32) || hr.gustMph >= 40;
+    if (hr.snowIn >= 0.08) {
+      cumulativeStormSnow = Math.min(24, cumulativeStormSnow + hr.snowIn);
+    } else if (dryHours >= 3) {
+      cumulativeStormSnow = 0;
     }
 
-    // 2. Track road-surface snow/ice film accumulation & clearing
-    if (hr.snowIn >= 0.03) {
+    // 1. Raw weather hazard tier for this hour
+    let rawClosure = false;
+    let rawHeavy = false;
+    let rawSnowOrIce = false;
+    if (avoidMode === 'chains') {
+      rawClosure = hr.snowIn >= 0.75 || rolling3h >= 2.0 || (hr.snowIn >= 0.45 && (hr.gustMph >= 42 || activeWhiteout));
+      rawHeavy = !rawClosure && (hr.snowIn >= 0.30 || rolling3h >= 0.85 || Boolean(hr.nws?.isHeavySnow && hr.snowIn >= 0.20));
+      rawSnowOrIce = hr.snowIn >= 0.03 || (hr.precipIn >= 0.02 && hr.groundF <= 33) || hr.gustMph >= 35 || Boolean(hr.nws?.isSnow && hr.nws.pop >= 65 && hr.groundF <= 31);
+    } else {
+      rawClosure =
+        hr.snowIn >= 1.25 ||
+        rolling3h >= 3.2 ||
+        (hr.snowIn >= 0.85 && (hr.gustMph >= 42 || activeWhiteout)) ||
+        (cumulativeStormSnow >= 4.5 && hr.snowIn >= 0.80 && hr.groundF <= 28);
+      rawHeavy =
+        !rawClosure && (
+          hr.snowIn >= 0.55 ||
+          rolling3h >= 1.55 ||
+          Boolean(hr.nws?.isHeavySnow && hr.snowIn >= 0.35) ||
+          (hr.gustMph >= 45 && hr.snowIn >= 0.20)
+        );
+      rawSnowOrIce =
+        hr.snowIn >= 0.09 ||
+        rolling3h >= 0.36 ||
+        (hr.precipIn >= 0.03 && hr.groundF <= 32) ||
+        hr.gustMph >= 40 ||
+        Boolean(hr.nws?.isSnow && hr.nws.pop >= 70 && hr.groundF <= 31);
+    }
+
+    // 2. Track road-surface snow/ice film accumulation & solar/thermal clearing
+    if (hr.snowIn >= 0.04) {
       surfaceSnow = Math.min(8, surfaceSnow + hr.snowIn);
       dryHours = 0;
+      strongSunHrs = 0;
     } else if (hr.precipIn >= 0.03 && hr.groundF <= 32) {
       surfaceSnow = Math.min(8, surfaceSnow + 0.15);
       dryHours = 0;
+      strongSunHrs = 0;
     } else {
       dryHours += 1;
-      let clearRate = 0.03; // sub-freezing night: refreeze holds ice film
+      if (isStrongSun) strongSunHrs += 1;
+      else strongSunHrs = 0;
+
+      let clearRate = 0.025; // sub-freezing night: refreeze holds ice film
       if (hr.airF >= 34 || hr.groundF >= 34) {
-        clearRate = isStrongSun ? 0.85 : 0.5;
+        clearRate = isStrongSun ? 0.90 : 0.55;
+      } else if (isPeakSun) {
+        clearRate = isVeryCold ? 0.55 : 0.72; // peak Sierra sun warms dark asphalt even in low 20s
       } else if (isStrongSun) {
-        clearRate = hr.airF >= 26 ? 0.65 : 0.42; // dark asphalt absorbs solar radiation
+        clearRate = isVeryCold ? 0.28 : 0.50; // weak 10 AM sun in ~20F cold needs an extra hour
       } else if (isDaylight) {
-        clearRate = hr.airF >= 29 ? 0.3 : 0.14;
+        clearRate = hr.airF >= 29 ? 0.28 : 0.10;
       } else if (!freezingSurface) {
         clearRate = 0.25;
       }
       surfaceSnow = Math.max(0, surfaceSnow - clearRate);
     }
 
-    // 3. Update chain-control persistence state (with overnight refreeze hysteresis)
-    if (rawClosure || rawSnowOrIce || surfaceSnow >= 0.28) {
+    // 3. Update chain-control persistence state (with cold-asphalt & overnight refreeze hysteresis)
+    if (rawClosure || rawHeavy || rawSnowOrIce || surfaceSnow >= 0.28) {
       chainsActive = true;
     } else if (chainsActive) {
-      const sunCleared = isStrongSun && hr.snowIn < 0.04 && surfaceSnow <= 0.28;
+      const sunCleared = isVeryCold
+        ? ((isPeakSun || strongSunHrs >= 2) && hr.snowIn < 0.04 && surfaceSnow <= 0.30)
+        : (isStrongSun && hr.snowIn < 0.04 && surfaceSnow <= 0.28);
       const warmCleared = (hr.airF >= 33.5 || hr.groundF >= 33.5) && hr.snowIn < 0.03 && surfaceSnow <= 0.22;
       const dryDayCleared = isDaylight && dryHours >= 4 && hr.airF >= 28 && surfaceSnow <= 0.15;
       if (sunCleared || warmCleared || dryDayCleared) {
@@ -401,8 +537,12 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     let reason = 'clear';
     if (rawClosure || (idx === 0 && liveBlocked)) {
       tier = 'closure';
-      reason = 'closure';
+      reason = activeWhiteout ? 'whiteout' : 'closure';
       plowClearLagHrs = Math.max(plowClearLagHrs, rawClosure ? 2 : 1);
+      chainsActive = true;
+    } else if (rawHeavy) {
+      tier = 'heavy';
+      reason = 'heavy_snow';
       chainsActive = true;
     } else if (plowClearLagHrs > 0) {
       plowClearLagHrs -= 1;
@@ -416,15 +556,14 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
       reason = 'ice_chains';
     }
 
-    return { ...hr, rolling3h, surfaceSnow, chainsActive, tier, reason };
+    return { ...hr, rolling3h, surfaceSnow, chainsActive, cumulativeStormSnow, activeWhiteout, tier, reason };
   });
 
-  // Smooth isolated 1-hour spikes/dips (indices 1..N-2) for clean visual readability
+  // Smooth isolated 1-hour spikes/dips (indices 1..N-2) for clean readability
   const smoothTiers = scoredHours.map((h) => h.tier);
   for (let i = 1; i < scoredHours.length - 1; i++) {
     if (smoothTiers[i - 1] === smoothTiers[i + 1] && smoothTiers[i] !== smoothTiers[i - 1]) {
-      // Never smooth away a true heavy closure burst
-      if (!(smoothTiers[i] === 'closure' && scoredHours[i].snowIn >= 0.85)) {
+      if (!(smoothTiers[i] === 'closure' && scoredHours[i].snowIn >= 1.1)) {
         smoothTiers[i] = smoothTiers[i - 1];
       }
     }
@@ -453,13 +592,18 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     const startMin = hrs[0].epochMin;
     const endMin = hrs[hrs.length - 1].epochMin + 60;
     const gfsTotal = hrs.reduce((s, x) => s + x.gfsSnow, 0);
+    const nbmTotal = hrs.reduce((s, x) => s + x.nbmSnow, 0);
     const ecTotal = hrs.reduce((s, x) => s + x.ecSnow, 0);
+    const hasNbmSeg = hrs.some((x) => x.hasNbm);
     const blendedTotal = hrs.reduce((s, x) => s + x.snowIn, 0);
     const maxGust = Math.round(Math.max(...hrs.map((x) => x.gustMph)));
     const minGroundF = Math.round(Math.min(...hrs.map((x) => x.groundF)));
+    const minVisMi = hrs.reduce((m, x) => (x.hrrrVisMi !== null && x.snowIn >= 0.35 ? Math.min(m, x.hrrrVisMi) : m), Infinity);
     const bothModelsCount = hrs.filter((x) => x.hasBothModels).length;
-    const diff = Math.abs(gfsTotal - ecTotal);
-    const maxModel = Math.max(gfsTotal, ecTotal);
+    const modelTotals = hasNbmSeg ? [gfsTotal, nbmTotal, ecTotal] : [gfsTotal, ecTotal];
+    const minModel = Math.min(...modelTotals);
+    const maxModel = Math.max(...modelTotals);
+    const diff = maxModel - minModel;
     const modelsAgree = bothModelsCount === 0
       ? true
       : (diff <= Math.max(1.2, maxModel * 0.42));
@@ -478,7 +622,7 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     } else if (seg.tier === 'gap') {
       const iceChainHrs = hrs.filter((x) => x.reason === 'ice_chains').length;
       const plowHrs = hrs.filter((x) => x.reason === 'plow').length;
-      label = segIdx === 0 ? 'Possible Gap' : 'Lighter Snow / Gap';
+      label = segIdx === 0 ? 'Possible Gap' : 'Snow & Chains Returning';
       barTag = 'GAP?';
       if (plowHrs >= Math.ceil(durationHrs / 2)) {
         summary = `Snow tapering while plows clear the pass${maxGust >= 20 ? ` (gusts to ${maxGust} mph)` : ''}. Expect chains and delays until Caltrans reopens.`;
@@ -487,10 +631,16 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
       } else {
         summary = `Light snow, about ${blendedTotal.toFixed(1)}" in ${durationHrs} hr${durationHrs === 1 ? '' : 's'}${maxGust >= 20 ? `, gusts to ${maxGust} mph` : ''}. Expect chains, and only go if the road is open.`;
       }
+    } else if (seg.tier === 'heavy') {
+      label = 'Heavy Snow · Severe Chains';
+      barTag = 'HEAVY SNOW';
+      const visNote = Number.isFinite(minVisMi) && minVisMi <= 0.5 ? ` · visibility down to ${minVisMi.toFixed(1)} mi` : '';
+      summary = `${formatSnowRange(minModel, maxModel)} of accumulating snow on a ${minGroundF <= 32 ? 'frozen' : 'wet'} road${maxGust >= 25 ? ` (gusts to ${maxGust} mph)` : ''}${visNote}. Spinouts & sudden holds possible.`;
     } else {
-      label = segIdx === 0 ? 'Heavy Snow / Closure Risk' : 'More heavy snow';
+      label = segIdx === 0 ? 'Heavy Snow / Closure Risk' : 'Severe Storm · Closure Risk';
       barTag = 'CLOSURE RISK';
-      summary = `${formatSnowRange(gfsTotal, ecTotal)} of new snow on a ${minGroundF <= 32 ? 'frozen' : 'wet'} road${modelsAgree ? '' : ' (forecasts disagree)'}.`;
+      const visNote = Number.isFinite(minVisMi) && minVisMi <= 0.35 ? ` · near-whiteout (${minVisMi.toFixed(1)} mi vis)` : '';
+      summary = `${formatSnowRange(minModel, maxModel)} of heavy snow on a ${minGroundF <= 32 ? 'frozen' : 'wet'} road${maxGust >= 30 ? ` with gusts to ${maxGust} mph` : ''}${visNote}${modelsAgree ? '' : ' (models spread)'}.`;
     }
 
     // Find peak closure risk sub-window inside red segments
@@ -498,12 +648,12 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     if (seg.tier === 'closure') {
       let peakStart = hrs[0];
       let peakEnd = hrs[hrs.length - 1];
-      const heavyHrs = hrs.filter((x) => x.snowIn >= 0.65 || x.rolling3h >= 2.0);
+      const heavyHrs = hrs.filter((x) => x.snowIn >= 1.0 || x.rolling3h >= 2.8 || x.activeWhiteout);
       if (heavyHrs.length > 0) {
         peakStart = heavyHrs[0];
         peakEnd = heavyHrs[heavyHrs.length - 1];
       }
-      peakRiskLabel = `Closure risk ${formatDayClock(peakStart.epochMin, false)} – ${formatClock12(pseudoEpochMinToParts(peakEnd.epochMin + 60).h, 0, false)}`;
+      peakRiskLabel = `Peak closure risk ${formatDayClock(peakStart.epochMin, false)} – ${formatClock12(pseudoEpochMinToParts(peakEnd.epochMin + 60).h, 0, false)}`;
     }
 
     // Compute town departure windows for Go Window segments (>= 2 hours)
@@ -535,7 +685,9 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
       startMin,
       endMin,
       gfsTotal,
+      nbmTotal,
       ecTotal,
+      hasNbmSeg,
       blendedTotal,
       maxGust,
       minGroundF,
@@ -549,9 +701,10 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     };
   });
 
-  // Build crisp Storm Gap-style 36-hour headline
+  // Build crisp 36-hour headline
   const firstSeg = enrichedSegments[0];
   const nextClear = enrichedSegments.find((s) => s.tier === 'clear');
+  const nextHeavy = enrichedSegments.find((s) => s.tier === 'heavy');
   const nextClosure = enrichedSegments.find((s) => s.tier === 'closure');
   let headline = '';
   let shortPillText = '';
@@ -560,6 +713,9 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     if (nextClosure) {
       headline = `Go Window open now until ${formatDayClock(firstSeg.endMin, false)}. Closure risk from ${formatDayClock(nextClosure.startMin, false)}`;
       shortPillText = `Go Window now until ${formatDayClock(firstSeg.endMin, false)}`;
+    } else if (nextHeavy) {
+      headline = `Go Window open now until ${formatDayClock(firstSeg.endMin, false)}. Heavy snow from ${formatDayClock(nextHeavy.startMin, false)}`;
+      shortPillText = `Go Window until ${formatDayClock(firstSeg.endMin, false)}`;
     } else if (enrichedSegments.length === 1) {
       headline = `Clear Go Window for the next 36 hours over ${pass.summitName}`;
       shortPillText = `Clear 36h Go Window`;
@@ -571,6 +727,9 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     if (nextClear && nextClosure) {
       headline = `Possible Gap now until ${formatDayClock(firstSeg.endMin, false)}, then Go Window. Closure risk from ${formatDayClock(nextClosure.startMin, false)}`;
       shortPillText = `Go Window ${formatDayClock(nextClear.startMin, false)}`;
+    } else if (nextClear && nextHeavy) {
+      headline = `Possible Gap now until ${formatDayClock(firstSeg.endMin, false)}, then Go Window. Heavy snow from ${formatDayClock(nextHeavy.startMin, false)}`;
+      shortPillText = `Go Window ${formatDayClock(nextClear.startMin, false)}`;
     } else if (nextClear) {
       headline = `Possible Gap now until ${formatDayClock(firstSeg.endMin, false)}, then Go Window through ${formatDayClock(nextClear.endMin, false)}`;
       shortPillText = `Go Window ${formatDayClock(nextClear.startMin, false)}`;
@@ -580,6 +739,17 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
     } else {
       headline = `Light snow & chains possible over ${pass.summitName} for the next 36 hours`;
       shortPillText = `Chains possible (36h)`;
+    }
+  } else if (firstSeg.tier === 'heavy') {
+    if (nextClear) {
+      headline = `Heavy snow through ${formatDayClock(firstSeg.endMin, false)}. Next Go Window starts ${formatDayClock(nextClear.startMin, false)}`;
+      shortPillText = `Next Go Window ${formatDayClock(nextClear.startMin, false)}`;
+    } else if (nextClosure) {
+      headline = `Heavy snow now · Closure risk from ${formatDayClock(nextClosure.startMin, false)}`;
+      shortPillText = `Closure risk ${formatDayClock(nextClosure.startMin, false)}`;
+    } else {
+      headline = `Heavy snow & severe chain controls over ${pass.summitName}`;
+      shortPillText = `Heavy Snow`;
     }
   } else {
     if (nextClear) {
@@ -635,14 +805,19 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
       const minF = Math.round(Math.min(...hrs.map((x) => x.airF)));
       const maxF = Math.round(Math.max(...hrs.map((x) => x.airF)));
       const closureCount = hrs.filter((x) => x.tier === 'closure').length;
+      const heavyCount = hrs.filter((x) => x.tier === 'heavy').length;
       const gapCount = hrs.filter((x) => x.tier === 'gap').length;
 
       let dotTier = 'clear';
       let title = 'Clear / Dry';
       let chainHint = 'No chains expected';
-      if (closureCount >= 3 || totalSnow >= 5) {
+      if (closureCount >= 2 || totalSnow >= 7) {
         dotTier = 'closure';
         title = totalSnow >= 10 ? 'Heavy snow' : 'Snow';
+        chainHint = 'Chains likely';
+      } else if (heavyCount >= 2 || totalSnow >= 3.5) {
+        dotTier = 'heavy';
+        title = 'Snow';
         chainHint = 'Chains likely';
       } else if (gapCount >= 3 || totalSnow >= 0.5) {
         dotTier = 'gap';
@@ -669,7 +844,7 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
         let bestRun = [];
         let curRun = [];
         for (const hr of hrs) {
-          if (hr.tier === 'clear' || (dotTier === 'closure' && hr.tier === 'gap')) {
+          if (hr.tier === 'clear' || ((dotTier === 'closure' || dotTier === 'heavy') && hr.tier === 'gap')) {
             curRun.push(hr);
             if (curRun.length > bestRun.length) bestRun = [...curRun];
           } else {
@@ -713,6 +888,7 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
       airF: Math.round(cur.airF),
       groundF: Math.round(cur.groundF),
       snowDepthIn: cur.snowDepthIn,
+      snowLevelFt: cur.snowLevelFt,
       gustMph: Math.round(cur.gustMph)
     },
     hours36,
@@ -798,7 +974,8 @@ function renderStormGapView() {
     order: state.order,
     liveBlocked: blockage.routeBlocked,
     liveChains: Boolean(chainRange),
-    liveChainCode: chainRange?.highestCode || ''
+    liveChainCode: chainRange?.highestCode || '',
+    nwsHourlyPeriods: cached.nwsHourlyPeriods || []
   });
   if (!analysis) return;
 
@@ -811,7 +988,7 @@ function renderStormGapView() {
   }
   if (tabBadge) {
     tabBadge.className = `mode-tab-badge sg-tone-${pillTier}`;
-    tabBadge.textContent = pillTier === 'clear' ? 'Go Window' : pillTier === 'gap' ? 'Gap' : 'Storm';
+    tabBadge.textContent = pillTier === 'clear' ? 'Go Window' : pillTier === 'gap' ? 'Gap' : pillTier === 'heavy' ? 'Heavy Snow' : 'Storm';
     tabBadge.classList.remove('hidden');
   }
 
@@ -827,16 +1004,18 @@ function renderStormGapView() {
 
   // Phase header labels above the 36-hour bar (collision-free & right-edge-safe on Mobile, iPad & Desktop)
   const isCompactBar = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
-  const phasePriority = { closure: 1, clear: 2, gap: 3 };
+  const phasePriority = { closure: 1, clear: 2, heavy: 3, gap: 4 };
   const rawPhaseLabels = analysis.segments
     .map((seg, idx) => {
       const leftPct = (seg.startIdx / 36) * 100;
       const isRightAnchored = leftPct > 70;
-      const text = isCompactBar && seg.tier === 'closure' ? 'CLOSURE' : seg.barTag;
+      const text = isCompactBar
+        ? (seg.tier === 'closure' ? 'CLOSURE' : seg.tier === 'heavy' ? 'HEAVY' : seg.barTag)
+        : seg.barTag;
       const estPctW = isCompactBar ? (text.length * 2.1 + 4) : (text.length * 1.15 + 3);
       const startPct = isRightAnchored ? Math.max(0, 100 - estPctW) : leftPct;
       const endPct = isRightAnchored ? 100 : Math.min(100, leftPct + estPctW);
-      return { seg, idx, leftPct, isRightAnchored, text, startPct, endPct, priority: phasePriority[seg.tier] || 3 };
+      return { seg, idx, leftPct, isRightAnchored, text, startPct, endPct, priority: phasePriority[seg.tier] || 4 };
     })
     .sort((a, b) => a.priority - b.priority || a.idx - b.idx);
 
@@ -884,20 +1063,27 @@ function renderStormGapView() {
   // Selected hour inspect readout
   const formatScrubLine = (hr) => {
     const chainNote = hr.tier === 'closure'
-      ? 'Closure risk'
-      : hr.reason === 'ice_chains'
-        ? 'Chains/ice hold'
-        : hr.reason === 'plow'
-          ? 'Plow clearing'
-          : hr.tier === 'gap'
-            ? 'Chains likely'
-            : 'No chains expected';
-    return `<strong>${formatDayClock(hr.epochMin, false)}</strong> · ${chainNote} · Snow ${hr.snowIn.toFixed(2)}"/hr (NOAA ${hr.gfsSnow.toFixed(2)}" / ECMWF ${hr.ecSnow.toFixed(2)}") · Air ${Math.round(hr.airF)}°F · Ground ${Math.round(hr.groundF)}°F · Gusts ${Math.round(hr.gustMph)} mph`;
+      ? (hr.reason === 'whiteout' ? 'Closure risk (whiteout)' : 'Closure risk')
+      : hr.tier === 'heavy'
+        ? 'Heavy snow · Severe chains'
+        : hr.reason === 'ice_chains'
+          ? 'Chains/ice hold'
+          : hr.reason === 'plow'
+            ? 'Plow clearing'
+            : hr.tier === 'gap'
+              ? 'Chains likely'
+              : 'No chains expected';
+    const modelStr = hr.hasNbm
+      ? `HRRR ${hr.gfsSnow.toFixed(2)}" · NBM ${hr.nbmSnow.toFixed(2)}" · ECMWF ${hr.ecSnow.toFixed(2)}"`
+      : `HRRR ${hr.gfsSnow.toFixed(2)}" · ECMWF ${hr.ecSnow.toFixed(2)}"`;
+    const nwsStr = hr.nws?.shortForecast ? ` · NWS: ${escapeHtml(hr.nws.shortForecast)}` : '';
+    const visStr = hr.snowIn >= 0.35 && hr.hrrrVisMi !== null && hr.hrrrVisMi < 2 ? ` · Vis ${hr.hrrrVisMi.toFixed(1)} mi` : '';
+    return `<strong>${formatDayClock(hr.epochMin, false)}</strong> · ${chainNote} · Snow ${hr.snowIn.toFixed(2)}"/hr (${modelStr})${nwsStr} · Air ${Math.round(hr.airF)}°F · Ground ${Math.round(hr.groundF)}°F · Gusts ${Math.round(hr.gustMph)} mph${visStr}`;
   };
   const selHr = stormGapState.selectedHourIdx !== null ? analysis.hours36[stormGapState.selectedHourIdx] : null;
   const scrubReadoutHtml = selHr
     ? formatScrubLine(selHr)
-    : 'Tap or hover any bar to inspect hourly snowfall, chain/ice persistence, wind gusts, and NOAA vs. ECMWF models.';
+    : 'Tap or hover any bar to inspect hourly snowfall, chain/ice holds, wind gusts, visibility, and HRRR · NBM · ECMWF · NWS consensus.';
 
   // Storyline timeline blocks
   const timelineHtml = analysis.segments
@@ -916,11 +1102,13 @@ function renderStormGapView() {
         `
         : '';
 
-      const agreeHtml = seg.tier === 'clear' || seg.tier === 'closure'
+      const agreeHtml = seg.tier === 'clear' || seg.tier === 'heavy' || seg.tier === 'closure'
         ? `<div class="sg-agree-pill ${seg.modelsAgree ? 'is-agree' : 'is-diff'}">
             ${seg.modelsAgree
-              ? '✓ Both forecast runs agree'
-              : `⚠ Models differ (NOAA ${seg.gfsTotal.toFixed(1)}" vs ECMWF ${seg.ecTotal.toFixed(1)}")`}
+              ? (seg.hasNbmSeg ? '✓ NOAA HRRR, NBM &amp; ECMWF agree' : '✓ Forecast models agree')
+              : (seg.hasNbmSeg
+                ? `⚠ Models vary (HRRR ${seg.gfsTotal.toFixed(1)}" · NBM ${seg.nbmTotal.toFixed(1)}" · ECMWF ${seg.ecTotal.toFixed(1)}")`
+                : `⚠ Models differ (NOAA ${seg.gfsTotal.toFixed(1)}" vs ECMWF ${seg.ecTotal.toFixed(1)}")`)}
           </div>`
         : '';
 
@@ -989,7 +1177,8 @@ function renderStormGapView() {
         ${liveChainChip}
         <span class="sg-stat-chip">${escapeHtml(pass.summitName)} <strong class="tabular">${analysis.current.airF}°F</strong></span>
         <span class="sg-stat-chip">Summit ground <strong class="tabular">${analysis.current.groundF}°F</strong></span>
-        ${analysis.current.snowDepthIn !== null ? `<span class="sg-stat-chip">Snow depth (model) <strong class="tabular">~${analysis.current.snowDepthIn}"</strong></span>` : ''}
+        ${analysis.current.snowLevelFt !== null ? `<span class="sg-stat-chip">Snow level <strong class="tabular">~${analysis.current.snowLevelFt.toLocaleString()} ft</strong></span>` : ''}
+        ${analysis.current.snowDepthIn !== null ? `<span class="sg-stat-chip">Snow depth <strong class="tabular">~${analysis.current.snowDepthIn}"</strong></span>` : ''}
       </div>
 
       <div class="sg-controls-grid">
@@ -1025,7 +1214,7 @@ function renderStormGapView() {
     <div class="sg-daily-card">
       <div class="sg-daily-head">
         <span class="eyebrow">5-DAY PASS OUTLOOK · ${escapeHtml(pass.summitName.toUpperCase())}</span>
-        <span class="muted small">NOAA HRRR/GFS + ECMWF Ensemble</span>
+        <span class="muted small">NOAA HRRR + NBM + ECMWF + NWS</span>
       </div>
       <div class="sg-daily-list">
         ${dailyHtml}

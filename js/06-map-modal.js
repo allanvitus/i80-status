@@ -89,7 +89,7 @@ function renderMapMarkers() {
   const bounds = [];
 
   const colorForLeg = (leg) =>
-    leg?.level === 'closed' ? '#ef4444' : leg?.level === 'chains' || leg?.level === 'truck' ? '#f59e0b' : '#10b981';
+    leg?.level === 'closed' ? '#dc2626' : leg?.level === 'chains' || leg?.level === 'truck' ? '#eab308' : '#16a34a';
 
   const addDestPin = (latlng, label, fillColor = '#38bdf8') => {
     bounds.push(latlng);
@@ -225,8 +225,8 @@ function renderMapMarkers() {
     .forEach((cc) => {
       window.L.circleMarker([cc.lat, cc.lon], {
         radius: cc.isClosed ? 8 : 5.5,
-        color: cc.isClosed ? '#ffffff' : '#f59e0b',
-        fillColor: cc.isClosed ? '#ef4444' : '#f59e0b',
+        color: cc.isClosed ? '#ffffff' : '#713f12',
+        fillColor: cc.isClosed ? '#dc2626' : '#facc15',
         fillOpacity: 0.9,
         weight: 2
       })
@@ -350,13 +350,15 @@ function populateModalDetails(cam) {
   const chainCode = getChainStatusForCamera(cam);
   if (closure) {
     dom.modalChainBadge.textContent = 'ROAD CLOSURE';
-    dom.modalChainBadge.style.background = 'rgba(239, 68, 68, 0.25)';
-    dom.modalChainBadge.style.color = '#fca5a5';
+    dom.modalChainBadge.style.background = 'var(--danger-solid)';
+    dom.modalChainBadge.style.color = '#ffffff';
+    dom.modalChainBadge.style.boxShadow = 'none';
     dom.modalChainBadge.classList.remove('hidden');
   } else if (chainCode) {
     dom.modalChainBadge.textContent = `${chainCode} CHAINS`;
     dom.modalChainBadge.style.background = '';
     dom.modalChainBadge.style.color = '';
+    dom.modalChainBadge.style.boxShadow = '';
     dom.modalChainBadge.classList.remove('hidden');
   } else {
     dom.modalChainBadge.classList.add('hidden');

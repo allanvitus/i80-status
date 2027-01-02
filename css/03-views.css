@@ -122,9 +122,9 @@
 }
 
 .hud-pill.hud-chain {
-  background: rgba(255, 176, 32, 0.92);
-  color: #09090b;
-  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(250, 204, 21, 0.96);
+  color: #1c1917;
+  border-color: rgba(113, 63, 18, 0.25);
 }
 
 .hud-pill.hud-closed {
@@ -484,7 +484,7 @@
 .dot-low { background: var(--highway-green); }
 .dot-mid { background: var(--accent); }
 .dot-summit { background: #e6f2ff; border: 2px solid var(--accent); }
-.dot-chain { background: var(--amber); border-radius: 2px; }
+.dot-chain { background: var(--amber-solid); border-radius: 2px; }
 .dot-closed { background: var(--danger); border-radius: 2px; }
 
 .leaflet-popup-content-wrapper {
@@ -657,7 +657,8 @@
   padding: 0.15rem 0.5rem;
   border-radius: var(--radius-pill);
   background: var(--amber-bg);
-  color: var(--amber);
+  color: var(--amber-pill-text);
+  box-shadow: inset 0 0 0 1px var(--amber-border);
 }
 
 /* Floating Pill Mode Switcher (no recessed slab) */
@@ -1222,7 +1223,7 @@ kbd {
     background: var(--text-muted);
   }
   .dock-status-dot.st-open { background: var(--highway-green); }
-  .dock-status-dot.st-chains { background: var(--amber); }
+  .dock-status-dot.st-chains { background: var(--amber-solid); }
   .dock-status-dot.st-closed { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
 
   .dock-alert-badge {

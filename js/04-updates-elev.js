@@ -344,8 +344,9 @@ function renderElevationProfile() {
   const areaPath = `${linePath} L ${spinePts[spinePts.length - 1].x.toFixed(1)} ${baseY} L ${spinePts[0].x.toFixed(1)} ${baseY} Z`;
 
   // Dashed connecting highway curve (SR-267 for I-80)
+  const isLight = state.theme === 'light';
   const connLeg = state.routeLegStatus.find((l) => l.route === cfg.connectorRouteKey);
-  const connStroke = connLeg?.level === 'closed' ? '#ff453a' : connLeg?.level === 'chains' || connLeg?.level === 'truck' ? '#ffb020' : '#30d158';
+  const connStroke = connLeg?.level === 'closed' ? (isLight ? '#dc2626' : '#ff453a') : connLeg?.level === 'chains' || connLeg?.level === 'truck' ? (isLight ? '#eab308' : '#facc15') : (isLight ? '#16a34a' : '#30d158');
   const connPts = (cfg.connectorCurve || []).map((p) => ({ x: xForMP(p.mp), y: yForElev(p.elev) }));
   const connLinePath = connPts.length > 1 ? buildMonotoneSplinePath(connPts) : '';
   const connDotsSvg = connPts
@@ -366,7 +367,7 @@ function renderElevationProfile() {
     const widthX = Math.max(8, Math.abs(x2 - x1));
     chainBandSvg = `
       <rect x="${leftX.toFixed(1)}" y="${padT}" width="${widthX.toFixed(1)}" height="${plotH}" fill="url(#chainBandGrad)" clip-path="url(#elevTerrainClip)" />
-      <rect x="${leftX.toFixed(1)}" y="${baseY - 4}" width="${widthX.toFixed(1)}" height="4" fill="var(--amber)" rx="2" />
+      <rect x="${leftX.toFixed(1)}" y="${baseY - 4}" width="${widthX.toFixed(1)}" height="4" fill="var(--amber-solid)" rx="2" />
     `;
   }
 
@@ -457,7 +458,6 @@ function renderElevationProfile() {
     .map((c) => ({ cam: c, x: xForMP(c.corridorMP || c.milepost), y: yForElev(c.elevation) }))
     .sort((a, b) => a.x - b.x);
 
-  const isLight = state.theme === 'light';
   const accentStroke = isLight ? '#0066cc' : '#4da3ff';
 
   const pinsSvg = camPinPts
@@ -490,12 +490,12 @@ function renderElevationProfile() {
         <stop offset="100%" stop-color="${accentStroke}" stop-opacity="0" />
       </linearGradient>
       <linearGradient id="chainBandGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffb020" stop-opacity="${isLight ? '0.28' : '0.32'}" />
-        <stop offset="100%" stop-color="#ffb020" stop-opacity="0.06" />
+        <stop offset="0%" stop-color="${isLight ? '#eab308' : '#facc15'}" stop-opacity="${isLight ? '0.32' : '0.30'}" />
+        <stop offset="100%" stop-color="${isLight ? '#eab308' : '#facc15'}" stop-opacity="0.06" />
       </linearGradient>
       <linearGradient id="closureBandGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ff453a" stop-opacity="${isLight ? '0.36' : '0.46'}" />
-        <stop offset="100%" stop-color="#ff453a" stop-opacity="0.10" />
+        <stop offset="0%" stop-color="${isLight ? '#dc2626' : '#ff453a'}" stop-opacity="${isLight ? '0.36' : '0.46'}" />
+        <stop offset="100%" stop-color="${isLight ? '#dc2626' : '#ff453a'}" stop-opacity="0.10" />
       </linearGradient>
       <clipPath id="elevTerrainClip"><path d="${areaPath}" /></clipPath>
       ${closureClipDef}

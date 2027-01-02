@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark" data-dark-style="atmospheric" data-corridor-state="clear">
+<html lang="en" data-theme="light" data-dark-style="atmospheric" data-corridor-state="clear">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>TahoeRoads · I-80, US-50 &amp; SR-88 Live Cameras &amp; Closures</title>
   <meta name="description" content="Live Caltrans traffic cameras, HLS video streams, elevation profiles, chain controls, road closures, and CHP updates for I-80 (Colfax to Kings Beach), US-50 (Placerville to Heavenly), SR-88 (Jackson to Kirkwood), and SR-89 (Luther Pass)." />
-  <meta name="theme-color" content="#050507" />
+  <meta name="theme-color" content="#f2f2f7" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="TahoeRoads" />
@@ -26,16 +26,15 @@
   <link rel="stylesheet" href="css/03-views.css" />
   <script>
     try {
-      var savedTheme = localStorage.getItem('i80_theme');
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        document.documentElement.setAttribute('data-theme', savedTheme);
-      }
+      var savedTheme = localStorage.getItem('i80_theme_v2');
+      var activeTheme = savedTheme === 'dark' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', activeTheme);
       var savedDarkStyle = localStorage.getItem('i80_dark_style');
       if (savedDarkStyle === 'atmospheric' || savedDarkStyle === 'obsidian' || savedDarkStyle === 'carbon') {
         document.documentElement.setAttribute('data-dark-style', savedDarkStyle);
       }
       var metaTc = document.querySelector('meta[name="theme-color"]');
-      if (metaTc && savedTheme === 'light') metaTc.setAttribute('content', '#f2f2f7');
+      if (metaTc) metaTc.setAttribute('content', activeTheme === 'dark' ? (savedDarkStyle === 'carbon' ? '#0b0d10' : '#050507') : '#f2f2f7');
     } catch (e) {}
   </script>
 </head>
@@ -118,18 +117,18 @@
                 <span>Dark or Daylight Snow-Glare</span>
               </div>
               <button id="themeToggleBtn" class="options-pill-btn" type="button" aria-label="Toggle Light/Dark theme">
-                <svg id="themeIconSun" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg id="themeIconSun" class="hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="4" />
                   <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
                 </svg>
-                <svg id="themeIconMoon" class="hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg id="themeIconMoon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
                 </svg>
-                <span id="themeToggleLabel">Dark</span>
+                <span id="themeToggleLabel">Daylight</span>
               </button>
             </div>
 
-            <div class="options-row options-row-stack" id="darkStyleOptionRow">
+            <div class="options-row options-row-stack hidden" id="darkStyleOptionRow">
               <div class="options-row-label">
                 <strong>Dark Palette</strong>
                 <span>Try all 3 dark surface styles live</span>

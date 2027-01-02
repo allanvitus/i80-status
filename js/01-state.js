@@ -39,7 +39,7 @@ const state = {
   cacheBust: Date.now(),
   lastFeedSyncAt: 0,
   favorites: new Set(JSON.parse(localStorage.getItem('i80_favs') || '[]')),
-  theme: localStorage.getItem('i80_theme') || 'dark',
+  theme: localStorage.getItem('i80_theme_v2') === 'dark' ? 'dark' : 'light',
   darkStyle: localStorage.getItem('i80_dark_style') || 'atmospheric',
   activeCardStreams: new Map(),
   streamTimers: [],
@@ -461,10 +461,12 @@ function syncThemeColorMeta() {
   }
 }
 
-function applyTheme(theme) {
-  state.theme = theme === 'light' ? 'light' : 'dark';
+function applyTheme(theme, persist = false) {
+  state.theme = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', state.theme);
-  try { localStorage.setItem('i80_theme', state.theme); } catch {}
+  if (persist) {
+    try { localStorage.setItem('i80_theme_v2', state.theme); } catch {}
+  }
   if (dom.themeIconSun) dom.themeIconSun.classList.toggle('hidden', state.theme === 'light');
   if (dom.themeIconMoon) dom.themeIconMoon.classList.toggle('hidden', state.theme === 'dark');
   if (dom.themeToggleLabel) dom.themeToggleLabel.textContent = state.theme === 'light' ? 'Daylight' : 'Dark';
@@ -511,7 +513,7 @@ function openConditionsDrawer(preferredTab = null) {
 
 function bindEvents() {
   dom.themeToggleBtn?.addEventListener('click', () => {
-    applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark', true);
   });
 
   // Options Popover (Appearance, Dark Surface Style, Auto-Refresh, Commercial Trucks)
@@ -524,7 +526,7 @@ function bindEvents() {
   document.addEventListener('click', () => closeOptionsPopover());
   document.querySelectorAll('button[data-dark-style]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (state.theme === 'light') applyTheme('dark');
+      if (state.theme === 'light') applyTheme('dark', true);
       applyDarkStyle(btn.dataset.darkStyle);
     });
   });
