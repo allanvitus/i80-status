@@ -31,6 +31,8 @@ const state = {
   filter: 'east',        // Auto-matches travel direction; 'all' only when user clicks All
   search: '',
   view: 'grid',          // 'grid' | 'wall' | 'map'
+  pageMode: 'live',      // 'live' | 'forecast'
+  avoidMode: localStorage.getItem('i80_avoid_mode') || 'closures',
   playbackMode: 'snapshot', // 'snapshot' (default lightweight 1-min) | 'live' (HLS streams)
   refreshSeconds: 60,
   countdown: 60,
@@ -94,6 +96,9 @@ const dom = {
   darkStyleOptionRow: document.getElementById('darkStyleOptionRow'),
   heroVerdictTitle: document.getElementById('heroVerdictTitle'),
   heroVerdictSub: document.getElementById('heroVerdictSub'),
+  heroGoWindowPill: document.getElementById('heroGoWindowPill'),
+  liveNowPane: document.getElementById('liveNowPane'),
+  stormGapPane: document.getElementById('stormGapPane'),
   truckActivePill: document.getElementById('truckActivePill'),
   searchExpandWrap: document.getElementById('searchExpandWrap'),
   searchToggleBtn: document.getElementById('searchToggleBtn'),
@@ -202,7 +207,39 @@ async function init() {
   setupElevationResizeObserver();
   await detectHlsProxy();
   await fetchAllFeeds();
+  if (typeof refreshStormGapForCorridor === 'function') refreshStormGapForCorridor(state.corridor);
   startTimers();
+}
+
+function setPageMode(mode) {
+  const next = mode === 'forecast' ? 'forecast' : 'live';
+  state.pageMode = next;
+  document.querySelectorAll('[data-page-mode]').forEach((btn) => {
+    const active = btn.dataset.pageMode === next;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  dom.liveNowPane?.classList.toggle('hidden', next !== 'live');
+  dom.stormGapPane?.classList.toggle('hidden', next !== 'forecast');
+
+  if (next === 'forecast') {
+    if (typeof destroyAllCardStreams === 'function') {
+      destroyAllCardStreams();
+      syncAllCardButtonsToSnapshot();
+    }
+    if (typeof refreshStormGapForCorridor === 'function') {
+      refreshStormGapForCorridor(state.corridor);
+    }
+  } else {
+    if (typeof renderElevationProfile === 'function' && state.cameras.length > 0) {
+      setTimeout(() => renderElevationProfile(), 40);
+    }
+    if (state.view === 'map') {
+      setTimeout(() => state.map?.invalidateSize(), 40);
+    } else if (state.playbackMode === 'live' && typeof startAllVisibleCardStreams === 'function') {
+      startAllVisibleCardStreams();
+    }
+  }
 }
 
 function setupElevationResizeObserver() {
@@ -349,6 +386,7 @@ function setCorridor(corridorId) {
   renderCameras();
   if (state.view === 'map') renderMapMarkers();
   updateDirectionSummary();
+  if (typeof refreshStormGapForCorridor === 'function') refreshStormGapForCorridor(corridorId);
 }
 
 function setTravelDirection(order) {
@@ -366,6 +404,7 @@ function setTravelDirection(order) {
   renderCameras();
   if (state.view === 'map') renderMapMarkers();
   updateDirectionSummary();
+  if (typeof renderStormGapView === 'function') renderStormGapView();
 }
 
 function updateTruckToggleUI() {
@@ -457,6 +496,9 @@ function closeOptionsPopover() {
 }
 
 function openConditionsDrawer(preferredTab = null) {
+  if (state.pageMode !== 'live') {
+    setPageMode('live');
+  }
   if (preferredTab) {
     setActiveConditionsTab(preferredTab, true);
   }
@@ -506,6 +548,12 @@ function bindEvents() {
       setCorridor(btn.dataset.corridor);
     });
   });
+
+  // Primary 2-Tab Mode Switcher (Live Cameras & Status | Go Window · 5-Day)
+  document.querySelectorAll('[data-page-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => setPageMode(btn.dataset.pageMode));
+  });
+  dom.heroGoWindowPill?.addEventListener('click', () => setPageMode('forecast'));
 
   // Passenger Cars Only vs Include Truck Info toggle
   dom.truckToggleBtn.addEventListener('click', () => {

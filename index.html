@@ -157,6 +157,9 @@
   </header>
 
   <main class="container">
+    <!-- Official NOAA/NWS Active Winter Storm Warning / Watch Banner -->
+    <div id="nwsAlertBanner" class="nws-alert-banner hidden" role="status"></div>
+
     <!-- ONE Unified Flighty-Style Hero Trip Verdict Card -->
     <section id="routeStatusStrip" class="hero-verdict-card" aria-label="Active corridor status and route monitor">
       <div class="hero-top-row">
@@ -166,6 +169,7 @@
               <span class="status-dot"></span>
               <span class="status-pill-text">Checking…</span>
             </button>
+            <button id="heroGoWindowPill" class="hero-gowindow-pill hidden" type="button" title="Open 36-Hour Go Window & 5-Day Forecast"></button>
             <span id="truckActivePill" class="truck-active-pill hidden">Trucks ON</span>
           </div>
           <h1 class="hero-verdict-title" id="heroVerdictTitle">Checking live pass conditions…</h1>
@@ -205,6 +209,19 @@
       <div id="connectorStatusBar" class="connector-status-bar hidden" aria-label="Inter-resort connector road status"></div>
     </section>
 
+    <!-- Primary 2-Tab View Switcher: Live Cameras & Status | Go Window · 5-Day -->
+    <div class="page-mode-tabs" role="tablist" aria-label="Dashboard mode">
+      <button type="button" class="page-mode-btn active" data-page-mode="live" role="tab" aria-selected="true">
+        <span>Live Cameras &amp; Status</span>
+      </button>
+      <button type="button" class="page-mode-btn" data-page-mode="forecast" role="tab" aria-selected="false">
+        <span>Go Window · 5-Day</span>
+        <span id="goWindowTabBadge" class="mode-tab-badge hidden"></span>
+      </button>
+    </div>
+
+    <!-- TAB 1: Live Cameras, Map, Elevation, Conditions & CHP Updates -->
+    <div id="liveNowPane" class="page-pane">
     <!-- Calm Camera Section Header & Controls -->
     <section class="toolbar" aria-label="Camera filters and view controls">
       <div class="toolbar-lead">
@@ -410,6 +427,14 @@
       </div>
       <div id="updatesMoreRow" class="updates-more-row hidden"></div>
       <div id="updatesXNote" class="updates-x-note hidden"></div>
+    </section>
+    </div>
+
+    <!-- TAB 2: Storm Gap Predictive Go-Window & 5-Day Travel Planner -->
+    <section id="stormGapPane" class="page-pane hidden" aria-label="36-Hour Go Window and 5-Day Pass Forecast">
+      <div id="stormGapContent" class="storm-gap-layout">
+        <div class="sg-loading">Loading NOAA &amp; European ensemble forecast…</div>
+      </div>
     </section>
   </main>
 
@@ -670,5 +695,6 @@
   <script src="js/05-cameras.js" defer></script>
   <script src="js/06-map-modal.js" defer></script>
   <script src="js/07-alerts.js" defer></script>
+  <script src="js/08-storm-gap.js" defer></script>
 </body>
 </html>

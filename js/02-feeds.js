@@ -112,6 +112,9 @@ async function fetchAllFeeds(isBackgroundMetaRefresh = false) {
   if (state.modalCameraId && state.modalMode === 'snapshot') {
     refreshModalSnapshot();
   }
+  if (typeof renderStormGapView === 'function') {
+    renderStormGapView();
+  }
 
   state.lastFeedSyncAt = Date.now();
   const nowStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });

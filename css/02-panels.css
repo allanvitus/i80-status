@@ -761,3 +761,617 @@
   font-size: 0.79rem;
   line-height: 1.42;
 }
+
+/* ==========================================================================
+   NWS Active Winter Storm Warning / Watch Banner
+   ========================================================================== */
+.nws-alert-banner {
+  width: 100%;
+}
+
+.nws-banner-inner {
+  border-radius: var(--radius-lg);
+  padding: 0.78rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.nws-level-warning {
+  background: linear-gradient(135deg, #991b1b, #b91c1c);
+  color: #ffffff;
+}
+
+.nws-level-advisory,
+.nws-level-watch {
+  background: color-mix(in srgb, var(--amber) 14%, var(--bg-card));
+  box-shadow: inset 0 0 0 1px var(--amber-border), var(--shadow-sm);
+  color: var(--text);
+}
+
+.nws-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.nws-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.nws-banner-copy strong {
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.nws-banner-copy span {
+  font-size: 0.78rem;
+  opacity: 0.9;
+  line-height: 1.35;
+}
+
+.nws-read-btn {
+  height: 30px;
+  padding: 0 0.75rem;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.nws-level-advisory .nws-read-btn,
+.nws-level-watch .nws-read-btn {
+  background: var(--bg-inset);
+}
+
+.nws-banner-detail {
+  border-top: 0.5px solid rgba(255, 255, 255, 0.22);
+  padding-top: 0.55rem;
+  font-size: 0.79rem;
+  line-height: 1.5;
+  white-space: pre-line;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.nws-banner-detail p { margin: 0 0 0.45rem; }
+.nws-banner-detail p:last-child { margin-bottom: 0; }
+.nws-instruction { font-weight: 600; }
+
+/* ==========================================================================
+   Primary 2-Tab Mode Switcher & Hero Go-Window Pill
+   ========================================================================== */
+.hero-gowindow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  height: 26px;
+  padding: 0 0.65rem;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.hero-gowindow-pill:active { transform: scale(0.96); }
+.hero-gowindow-pill .sg-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.hero-gowindow-pill .sg-chevron { opacity: 0.7; }
+.sg-tone-clear { background: var(--highway-green-bg); color: var(--highway-green); box-shadow: none; }
+.sg-tone-clear .sg-dot { background: var(--highway-green); }
+.sg-tone-gap { background: var(--amber-bg); color: var(--amber); box-shadow: none; }
+.sg-tone-gap .sg-dot { background: var(--amber); }
+.sg-tone-closure { background: var(--danger-bg); color: var(--danger); box-shadow: none; }
+.sg-tone-closure .sg-dot { background: var(--danger); }
+
+.page-mode-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-self: flex-start;
+  background: var(--bg-card);
+  box-shadow: var(--highlight-top), inset 0 0 0 1px var(--border);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  gap: 4px;
+}
+
+.page-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  height: 36px;
+  padding: 0 1rem;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.83rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s var(--ease-ios), color 0.16s ease, box-shadow 0.18s var(--ease-ios);
+}
+
+.page-mode-btn.active {
+  background: var(--control-active-bg);
+  color: var(--control-active-text);
+  box-shadow: var(--highlight-top), 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+
+[data-theme="light"] .page-mode-btn.active {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+.mode-tab-badge {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.12rem 0.44rem;
+  border-radius: var(--radius-pill);
+  letter-spacing: 0.02em;
+}
+
+.page-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* ==========================================================================
+   Storm Gap Predictive Go-Window & 5-Day Travel Planner
+   ========================================================================== */
+.storm-gap-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.sg-loading {
+  grid-column: 1 / -1;
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem 1.25rem;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.sg-top-card,
+.sg-daily-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  padding: 1.15rem 1.25rem;
+  box-shadow: var(--highlight-top), inset 0 0 0 1px var(--border), var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.sg-stat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+
+.sg-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.28rem 0.68rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  font-size: 0.77rem;
+  font-weight: 500;
+}
+
+.sg-stat-chip strong { color: var(--text); font-weight: 700; }
+.sg-stat-chip .sg-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.sg-chip-open .sg-dot { background: var(--highway-green); }
+.sg-chip-chains .sg-dot { background: var(--amber); }
+.sg-chip-closed { background: var(--danger-bg); color: var(--danger); }
+.sg-chip-closed .sg-dot { background: var(--danger); }
+
+.sg-controls-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1.2rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 0.5px solid var(--border);
+}
+
+.sg-control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.sg-control-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.sg-headline-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.sg-headline {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.48rem;
+  font-weight: 700;
+  letter-spacing: -0.028em;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+/* 36-Hour Color-Coded Vertical Bar Timeline */
+.sg-bar-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.sg-bar-phases {
+  position: relative;
+  height: 18px;
+  overflow: hidden;
+}
+
+.sg-bar-phase {
+  position: absolute;
+  top: 0;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding-left: 5px;
+  border-left: 1.5px solid currentColor;
+  white-space: nowrap;
+}
+
+.sg-phase-clear { color: var(--highway-green); }
+.sg-phase-gap { color: var(--amber); }
+.sg-phase-closure { color: var(--danger); }
+
+.sg-bars-grid {
+  display: grid;
+  grid-template-columns: repeat(36, minmax(0, 1fr));
+  gap: 3px;
+  height: 36px;
+  align-items: stretch;
+}
+
+.sg-bar {
+  border: none;
+  padding: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: transform 0.12s var(--ease-ios), opacity 0.12s ease;
+}
+
+.sg-bar-clear { background: var(--highway-green); }
+.sg-bar-gap { background: var(--amber); }
+.sg-bar-closure { background: var(--danger); }
+.sg-bar:hover,
+.sg-bar.is-selected {
+  transform: scaleY(1.14);
+  outline: 1.5px solid var(--text);
+  outline-offset: 1px;
+}
+
+.sg-bar-ticks {
+  position: relative;
+  height: 18px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.sg-bar-ticks span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.sg-scrub-readout {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  background: var(--bg-inset);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.68rem;
+  line-height: 1.4;
+}
+
+.sg-scrub-readout strong { color: var(--text); }
+
+/* Vertical Storyline Timeline */
+.sg-timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.sg-timeline-step {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 0.7rem;
+}
+
+.sg-step-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.sg-step-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.sg-step-line {
+  width: 2.5px;
+  flex: 1;
+  margin: 4px 0;
+  border-radius: 99px;
+  opacity: 0.65;
+}
+
+.sg-timeline-step:last-child .sg-step-line { display: none; }
+.sg-step-clear .sg-step-dot, .sg-step-clear .sg-step-line { background: var(--highway-green); }
+.sg-step-gap .sg-step-dot, .sg-step-gap .sg-step-line { background: var(--amber); }
+.sg-step-closure .sg-step-dot, .sg-step-closure .sg-step-line { background: var(--danger); }
+
+.sg-step-body {
+  padding-bottom: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.sg-timeline-step:last-child .sg-step-body { padding-bottom: 0.2rem; }
+
+.sg-step-time {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.sg-step-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.sg-step-clear .sg-step-title { color: var(--highway-green); }
+.sg-step-gap .sg-step-title { color: var(--amber); }
+.sg-step-closure .sg-step-title { color: var(--danger); }
+
+.sg-step-desc {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+/* Town Departure Window Tiles (Redwood City / Tahoe Towns) */
+.sg-depart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.48rem;
+  margin-top: 0.35rem;
+}
+
+.sg-depart-tile {
+  background: var(--bg-inset);
+  border-radius: var(--radius-md);
+  padding: 0.58rem 0.72rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+}
+
+.sg-depart-town {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.sg-depart-time {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.28;
+}
+
+.sg-drive-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.42;
+}
+
+.sg-agree-pill {
+  align-self: flex-start;
+  margin-top: 0.25rem;
+  padding: 0.24rem 0.65rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.sg-agree-pill.is-agree {
+  background: var(--highway-green-bg);
+  color: var(--highway-green);
+}
+
+.sg-agree-pill.is-diff {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.sg-closure-callout {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  margin-top: 0.25rem;
+  padding: 0.42rem 0.72rem;
+  border-radius: var(--radius-sm);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 0.79rem;
+  font-weight: 600;
+}
+
+.sg-closure-callout .sg-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); flex-shrink: 0; }
+
+/* "If you miss this one" Card */
+.sg-miss-card {
+  background: var(--bg-inset);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.sg-miss-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.sg-miss-row strong { font-size: 0.85rem; font-weight: 700; color: var(--text); }
+.sg-miss-row span { font-size: 0.78rem; color: var(--text-secondary); line-height: 1.4; }
+
+/* 5-Day Daily Outlook Card */
+.sg-daily-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.sg-daily-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sg-day-row {
+  display: grid;
+  grid-template-columns: 48px 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.68rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+}
+
+.sg-day-date {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.sg-day-date strong { font-size: 0.84rem; font-weight: 700; color: var(--text); }
+.sg-day-date span { font-size: 0.71rem; color: var(--text-muted); }
+
+.sg-day-dot { width: 9px; height: 9px; border-radius: 50%; }
+.sg-dot-clear { background: var(--highway-green); }
+.sg-dot-gap { background: var(--amber); }
+.sg-dot-closure { background: var(--danger); }
+
+.sg-day-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  min-width: 0;
+}
+.sg-day-main strong { font-size: 0.87rem; font-weight: 600; color: var(--text); }
+.sg-day-main > span { font-size: 0.76rem; color: var(--text-secondary); line-height: 1.35; }
+
+.sg-day-gap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  margin-top: 0.12rem;
+  color: var(--highway-green) !important;
+  font-weight: 600;
+}
+.sg-day-gap .sg-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--highway-green); flex-shrink: 0; }
+
+.sg-day-snow {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 960px) {
+  .storm-gap-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .page-mode-tabs {
+    width: 100%;
+    display: grid;
+  }
+  .page-mode-btn {
+    padding: 0 0.55rem;
+    font-size: 0.79rem;
+  }
+  .sg-top-card,
+  .sg-daily-card {
+    padding: 0.9rem 0.9rem;
+    gap: 0.85rem;
+  }
+  .sg-headline {
+    font-size: 1.24rem;
+  }
+  .sg-bars-grid {
+    gap: 2px;
+    height: 32px;
+  }
+  .sg-depart-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sg-day-row {
+    grid-template-columns: 42px 9px minmax(0, 1fr) auto;
+    gap: 0.52rem;
+    padding: 0.65rem 0.72rem;
+  }
+}
