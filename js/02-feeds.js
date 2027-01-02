@@ -95,17 +95,29 @@ async function fetchAllFeeds(isBackgroundMetaRefresh = false) {
     state.xApiConfigured = Boolean(updatesRes.value.xApiConfigured);
   }
 
-  // Render UI
+  // Render UI (on initial load, check camera availability in parallel BEFORE rendering so unavailable placeholders never flash)
+  const isInitialGridRender = !isBackgroundMetaRefresh || dom.cameraGrid.children.length === 0;
+  if (isInitialGridRender && typeof probeCorridorCameraAvailability === 'function') {
+    await probeCorridorCameraAvailability(state.cameras, { isRefresh: false, corridorId: state.corridor });
+  }
+
   updateHeaderStats();
   renderClosureBannerAndRouteStrip();
   renderChainControlsAndCms();
   renderLiveUpdates();
   renderElevationProfile();
 
-  if (!isBackgroundMetaRefresh || dom.cameraGrid.children.length === 0) {
+  if (isInitialGridRender) {
     renderCameras();
+    // Quietly pre-check inactive corridors in the background so switching to US-50 / SR-88 hides unavailable cams immediately
+    if (typeof probeInactiveCorridorsInBackground === 'function') {
+      probeInactiveCorridorsInBackground();
+    }
   } else {
     updateCardClosureBadges();
+    if (typeof probeCorridorCameraAvailability === 'function') {
+      probeCorridorCameraAvailability(state.cameras, { isRefresh: true, corridorId: state.corridor });
+    }
   }
 
   if (state.view === 'map') renderMapMarkers();

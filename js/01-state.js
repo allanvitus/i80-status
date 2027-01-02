@@ -42,6 +42,8 @@ const state = {
   theme: localStorage.getItem('i80_theme_v2') === 'dark' ? 'dark' : 'light',
   darkStyle: localStorage.getItem('i80_dark_style') || 'atmospheric',
   activeCardStreams: new Map(),
+  unavailableCamIds: new Set(),
+  availabilityProbeSeq: 0,
   streamTimers: [],
   retryTimers: new Map(),
   cardStreamObserver: null,
@@ -349,6 +351,7 @@ function updateDirectionSummary() {
   if (!dom.directionModeSummary) return;
   const isEB = state.order === 'eb';
   const visibleCount = typeof getVisibleCameras === 'function' ? getVisibleCameras().length : 0;
+  const hiddenCams = state.cameras.filter((c) => state.unavailableCamIds.has(c.id));
   const dirLabel = isEB ? 'Eastbound' : 'Westbound';
   const filterLabels = {
     east: `${visibleCount} Eastbound`,
@@ -357,7 +360,14 @@ function updateDirectionSummary() {
     summit: `${visibleCount} Summit`,
     favorites: `${visibleCount} Saved`
   };
-  dom.directionModeSummary.textContent = `${filterLabels[state.filter] || `${dirLabel} · ${visibleCount}`} cam${visibleCount === 1 ? '' : 's'}`;
+  const baseText = `${filterLabels[state.filter] || `${dirLabel} · ${visibleCount}`} cam${visibleCount === 1 ? '' : 's'}`;
+  if (hiddenCams.length > 0) {
+    dom.directionModeSummary.textContent = `${baseText} · ${hiddenCams.length} unavailable hidden`;
+    dom.directionModeSummary.title = `Temporarily unavailable (rechecked every refresh): ${hiddenCams.map((c) => c.shortName).join(', ')}`;
+  } else {
+    dom.directionModeSummary.textContent = baseText;
+    dom.directionModeSummary.title = '';
+  }
 }
 
 function syncActiveCorridorSlice() {
@@ -386,6 +396,9 @@ function setCorridor(corridorId) {
   renderCameras();
   if (state.view === 'map') renderMapMarkers();
   updateDirectionSummary();
+  if (typeof probeCorridorCameraAvailability === 'function') {
+    probeCorridorCameraAvailability(state.cameras, { isRefresh: true, corridorId });
+  }
   if (typeof refreshStormGapForCorridor === 'function') refreshStormGapForCorridor(corridorId);
 }
 

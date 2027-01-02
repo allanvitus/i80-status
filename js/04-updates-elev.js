@@ -320,14 +320,14 @@ function renderElevationProfile() {
 
   dom.elevationSubtitle.textContent = isEB ? cfg.elevSubtitleEB : cfg.elevSubtitleWB;
 
-  // Build main highway profile line: use terrainSpine when provided (e.g., SR-88), otherwise main corridor cameras
+  // Build main highway profile line: use terrainSpine when provided (e.g., SR-88), otherwise all corridor stations so mountain shape stays accurate even when a camera is temporarily offline
   let spinePts = [];
   if (Array.isArray(cfg.terrainSpine) && cfg.terrainSpine.length > 1) {
     spinePts = cfg.terrainSpine
       .map((p) => ({ x: xForMP(p.mp), y: yForElev(p.elev) }))
       .sort((a, b) => a.x - b.x);
   } else {
-    const camPts = cams
+    const camPts = state.cameras
       .filter((c) => !c.isConnector)
       .map((c) => ({ x: xForMP(c.corridorMP || c.milepost), y: yForElev(c.elevation) }))
       .sort((a, b) => a.x - b.x);

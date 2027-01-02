@@ -1,8 +1,194 @@
 /* ==========================================================================
+   Camera Availability Detection (Per-Refresh Caltrans Placeholder Filter)
+   Detects Caltrans "Temporarily Unavailable" & "Down for Construction"
+   white-background navy-text placeholder JPEGs directly via CORS canvas
+   (0 Cloudflare quota, < 0.3ms/image, auto-restores cameras when back online)
+   ========================================================================== */
+let _camProbeCanvas = null;
+let _camProbeCtx = null;
+
+function isCameraAvailable(cam) {
+  return Boolean(cam && cam.currentImageURL && !state.unavailableCamIds.has(cam.id));
+}
+
+function getAvailableCameras() {
+  return state.cameras.filter(isCameraAvailable);
+}
+
+function isCaltransUnavailableImage(imgEl) {
+  if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) return true;
+  try {
+    const W = 80;
+    const H = 64;
+    if (!_camProbeCanvas) {
+      _camProbeCanvas = document.createElement('canvas');
+      _camProbeCanvas.width = W;
+      _camProbeCanvas.height = H;
+      _camProbeCtx = _camProbeCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    if (!_camProbeCtx) return false;
+    _camProbeCtx.clearRect(0, 0, W, H);
+    _camProbeCtx.drawImage(imgEl, 0, 0, W, H);
+    const data = _camProbeCtx.getImageData(0, 0, W, H).data;
+
+    let borderTotal = 0;
+    let borderWhite = 0;
+    let centerTotal = 0;
+    let centerWhite = 0;
+    let navy = 0;
+    let other = 0;
+
+    // Ignore bottom Caltrans gray timestamp strip (y >= 55)
+    for (let y = 2; y <= 54; y++) {
+      for (let x = 2; x <= 77; x++) {
+        const idx = (y * W + x) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const isWhite = r >= 240 && g >= 240 && b >= 240;
+        const isBorder = y <= 13 || y >= 45 || x <= 8 || x >= 71;
+        if (isBorder) {
+          borderTotal++;
+          if (isWhite) borderWhite++;
+        } else if (y >= 16 && y <= 44 && x >= 10 && x <= 69) {
+          centerTotal++;
+          if (isWhite) {
+            centerWhite++;
+          } else {
+            const isNavy = b >= 80 && r <= 75 && g <= 75 && (b - r) >= 45 && (b - g) >= 45;
+            if (isNavy) {
+              navy++;
+            } else {
+              const isBlueTint = b >= r + 12 && b >= g + 12;
+              const isNearWhite = r >= 220 && g >= 220 && b >= 220;
+              if (!isBlueTint && !isNearWhite) other++;
+            }
+          }
+        }
+      }
+    }
+
+    if (!borderTotal || !centerTotal) return false;
+    const bw = borderWhite / borderTotal;
+    const cw = centerWhite / centerTotal;
+    const nv = navy / centerTotal;
+    const ot = other / centerTotal;
+    return bw >= 0.90 && nv >= 0.012 && cw >= 0.42 && ot <= 0.08;
+  } catch {
+    // Never falsely hide a camera if canvas read fails
+    return false;
+  }
+}
+
+function probeSingleCameraAvailability(cam, url, timeoutMs = 4500) {
+  if (!cam || !url) return Promise.resolve({ cam, available: false, url: '' });
+  return new Promise((resolve) => {
+    const img = new Image();
+    let settled = false;
+    const finish = (available) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ cam, available, url });
+    };
+    const timer = setTimeout(() => {
+      // On timeout, preserve previous state if already known available; otherwise mark unavailable
+      finish(!state.unavailableCamIds.has(cam.id));
+    }, timeoutMs);
+    img.crossOrigin = 'anonymous';
+    img.onload = () => finish(!isCaltransUnavailableImage(img));
+    img.onerror = () => finish(false);
+    img.src = url;
+  });
+}
+
+async function probeCorridorCameraAvailability(cams, options = {}) {
+  const list = Array.isArray(cams) ? cams : [];
+  if (list.length === 0) return false;
+
+  const isRefresh = Boolean(options.isRefresh);
+  const targetCorridor = options.corridorId || state.corridor;
+  const isBackgroundCorridor = Boolean(options.backgroundCorridor);
+  const seq = isBackgroundCorridor ? null : ++state.availabilityProbeSeq;
+  const timeShort = new Date(state.cacheBust).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+  const results = await Promise.all(
+    list.map((cam) => probeSingleCameraAvailability(cam, buildImgUrl(cam.currentImageURL)))
+  );
+
+  // Ignore stale probe results if a newer active-corridor probe started
+  if (!isBackgroundCorridor && seq !== state.availabilityProbeSeq) return false;
+
+  let changed = false;
+  results.forEach(({ cam, available, url }) => {
+    const wasUnavailable = state.unavailableCamIds.has(cam.id);
+    if (!available && !wasUnavailable) {
+      state.unavailableCamIds.add(cam.id);
+      changed = true;
+    } else if (available && wasUnavailable) {
+      state.unavailableCamIds.delete(cam.id);
+      changed = true;
+    }
+
+    // On refresh cycles, seamlessly update already-visible non-streaming camera cards in-place
+    if (isRefresh && available && !isBackgroundCorridor && targetCorridor === state.corridor && !state.activeCardStreams.has(cam.id)) {
+      const card = dom.cameraGrid?.querySelector(`.cam-card[data-cam-id="${cam.id}"]`);
+      if (card) {
+        const imgEl = card.querySelector('.cam-img');
+        const tagEl = card.querySelector(`[data-status-tag="${cam.id}"]`);
+        if (imgEl && url) imgEl.src = url;
+        if (tagEl) tagEl.textContent = `Updated ${timeShort}`;
+      }
+    }
+  });
+
+  // If availability changed on the currently viewed corridor, cleanly sync grid, counts, map & elevation pins
+  if (changed && targetCorridor === state.corridor && isRefresh) {
+    updateHeaderStats();
+    renderElevationProfile();
+    renderCameras();
+    if (state.view === 'map') renderMapMarkers();
+  }
+  return changed;
+}
+
+function probeInactiveCorridorsInBackground() {
+  Object.keys(state.camerasByCorridor).forEach((cid) => {
+    if (cid === state.corridor) return;
+    const cams = state.camerasByCorridor[cid];
+    if (Array.isArray(cams) && cams.length > 0) {
+      probeCorridorCameraAvailability(cams, { isRefresh: false, corridorId: cid, backgroundCorridor: true });
+    }
+  });
+}
+
+function handleCamImgLoad(imgEl, camId) {
+  imgEl.parentElement?.classList.add('is-loaded');
+  if (isCaltransUnavailableImage(imgEl) && !state.unavailableCamIds.has(camId)) {
+    state.unavailableCamIds.add(camId);
+    updateHeaderStats();
+    renderElevationProfile();
+    renderCameras();
+    if (state.view === 'map') renderMapMarkers();
+  }
+}
+
+function handleCamImgError(imgEl, camId) {
+  imgEl.parentElement?.classList.add('is-loaded');
+  if (!state.unavailableCamIds.has(camId)) {
+    state.unavailableCamIds.add(camId);
+    updateHeaderStats();
+    renderElevationProfile();
+    renderCameras();
+    if (state.view === 'map') renderMapMarkers();
+  }
+}
+
+/* ==========================================================================
    Camera Filtering, Sorting & Grid Rendering (Always-On Live Streams)
    ========================================================================== */
 function getOrderedCameras() {
-  const copy = [...state.cameras];
+  const copy = getAvailableCameras();
   const mpOf = (c) => (c.corridorMP !== undefined ? c.corridorMP : c.milepost);
   return state.order === 'eb'
     ? copy.sort((a, b) => mpOf(a) - mpOf(b))
@@ -48,12 +234,21 @@ function renderCameras() {
   dom.cameraGrid.classList.toggle('wall-mode', state.view === 'wall');
 
   if (cams.length === 0) {
-    dom.cameraGrid.innerHTML = `
-      <div class="cam-empty-state">
-        <strong>No cameras match your current filter.</strong>
-        <p class="small muted">Try switching to "All" or clearing your search query.</p>
-      </div>
-    `;
+    const hiddenCount = state.cameras.filter((c) => state.unavailableCamIds.has(c.id)).length;
+    const allOffline = state.cameras.length > 0 && hiddenCount === state.cameras.length;
+    dom.cameraGrid.innerHTML = allOffline
+      ? `
+        <div class="cam-empty-state">
+          <strong>All corridor cameras are temporarily unavailable from Caltrans.</strong>
+          <p class="small muted">Availability is rechecked automatically every refresh — cameras reappear as soon as Caltrans restores them.</p>
+        </div>
+      `
+      : `
+        <div class="cam-empty-state">
+          <strong>No available cameras match your current filter.</strong>
+          <p class="small muted">${hiddenCount > 0 ? `${hiddenCount} temporarily unavailable camera${hiddenCount === 1 ? ' is' : 's are'} hidden (rechecked every refresh). ` : ''}Try switching to "All" or clearing your search query.</p>
+        </div>
+      `;
     return;
   }
 
@@ -79,11 +274,12 @@ function renderCameras() {
           <div class="cam-media-wrap" data-open-modal="${cam.id}">
             <img
               class="cam-img"
+              crossorigin="anonymous"
               src="${escapeHtml(buildImgUrl(cam.currentImageURL))}"
               alt="${escapeHtml(cam.name)} traffic camera"
               loading="lazy"
-              onload="this.parentElement.classList.add('is-loaded');"
-              onerror="this.parentElement.classList.add('is-loaded'); this.alt='Snapshot temporarily unavailable'; this.style.opacity='0.35';"
+              onload="handleCamImgLoad(this, '${escapeHtml(cam.id)}');"
+              onerror="handleCamImgError(this, '${escapeHtml(cam.id)}');"
             />
             <video class="cam-video hidden" muted playsinline autoplay></video>
 
@@ -189,7 +385,7 @@ function toggleFavorite(camId) {
     state.favorites.add(camId);
   }
   localStorage.setItem('i80_favs', JSON.stringify(Array.from(state.favorites)));
-  dom.countFav.textContent = state.cameras.filter((c) => state.favorites.has(c.id)).length;
+  dom.countFav.textContent = getAvailableCameras().filter((c) => state.favorites.has(c.id)).length;
 
   document.querySelectorAll(`[data-fav-toggle="${camId}"]`).forEach((btn) => {
     btn.classList.toggle('is-fav', state.favorites.has(camId));

@@ -439,17 +439,20 @@ function computeClosuresAndRouteLegs(roadsData) {
    ========================================================================== */
 function updateHeaderStats() {
   const total = state.cameras.length;
-  const active = state.cameras.filter((c) => c.inService).length;
-  if (dom.liveCameraCount) dom.liveCameraCount.textContent = `${active}/${total} cams`;
+  const available = typeof getAvailableCameras === 'function' ? getAvailableCameras() : state.cameras;
+  const availCount = available.length;
+  if (dom.liveCameraCount) {
+    dom.liveCameraCount.textContent = availCount < total ? `${availCount}/${total} live` : `${availCount} live`;
+  }
 
-  const eastCount = state.cameras.filter((c) => c.direction.toLowerCase() === 'east').length;
-  const westCount = state.cameras.filter((c) => c.direction.toLowerCase() === 'west').length;
-  const summitCount = state.cameras.filter((c) => c.elevation >= 6000).length;
+  const eastCount = available.filter((c) => c.direction.toLowerCase() === 'east').length;
+  const westCount = available.filter((c) => c.direction.toLowerCase() === 'west').length;
+  const summitCount = available.filter((c) => c.elevation >= 6000).length;
   if (dom.countEast) dom.countEast.textContent = eastCount;
   if (dom.countWest) dom.countWest.textContent = westCount;
-  dom.countAll.textContent = total;
+  dom.countAll.textContent = availCount;
   dom.countSummit.textContent = summitCount;
-  dom.countFav.textContent = state.cameras.filter((c) => state.favorites.has(c.id)).length;
+  dom.countFav.textContent = available.filter((c) => state.favorites.has(c.id)).length;
   if (typeof updateDirectionSummary === 'function') updateDirectionSummary();
 }
 

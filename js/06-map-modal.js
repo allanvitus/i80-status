@@ -641,30 +641,13 @@ function triggerManualRefresh() {
   state.countdown = state.refreshSeconds;
   updateCountdownUI();
   fetchAllFeeds(true);
-  refreshSnapshotsOnly();
 }
 
 function refreshSnapshotsOnly() {
   state.cacheBust = Date.now();
-  const timeShort = new Date(state.cacheBust).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-
-  document.querySelectorAll('.cam-card').forEach((card) => {
-    const camId = card.getAttribute('data-cam-id');
-    if (state.activeCardStreams.has(camId)) return;
-    const cam = state.cameras.find((c) => c.id === camId);
-    if (!cam) return;
-    const img = card.querySelector('.cam-img');
-    const updatedTag = card.querySelector(`[data-status-tag="${camId}"]`);
-    const nextUrl = buildImgUrl(cam.currentImageURL);
-
-    const preloader = new Image();
-    preloader.onload = () => {
-      img.src = nextUrl;
-      if (updatedTag && cam.inService) updatedTag.textContent = `Updated ${timeShort}`;
-    };
-    preloader.src = nextUrl;
-  });
-
+  if (typeof probeCorridorCameraAvailability === 'function') {
+    probeCorridorCameraAvailability(state.cameras, { isRefresh: true, corridorId: state.corridor });
+  }
   if (state.modalCameraId && state.modalMode === 'snapshot') {
     refreshModalSnapshot();
   }
