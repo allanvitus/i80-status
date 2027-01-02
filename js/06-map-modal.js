@@ -640,7 +640,7 @@ function updateCountdownUI() {
 function triggerManualRefresh() {
   state.countdown = state.refreshSeconds;
   updateCountdownUI();
-  fetchAllFeeds(true);
+  fetchAllFeeds(true, true);
 }
 
 function refreshSnapshotsOnly() {

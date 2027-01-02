@@ -1,18 +1,27 @@
-# TahoeRoads · Live Sierra Highway Cameras, Closures & CHP Updates
+# TahoeRoads · Live Sierra Highway Cameras, Road Conditions & Travel Window Optimization
 
-Real-time Sierra Nevada & Lake Tahoe highway monitoring web app covering California's major Tahoe passes:
+Real-time Sierra Nevada & Lake Tahoe winter driving dashboard covering California's major Tahoe passes:
 
-- **I-80 (Donner Pass):** Colfax ↔ Truckee + Kings Beach connecting routes (`SR-267`, `SR-89`, `SR-28`)
-- **US-50 (Echo Summit):** Placerville ↔ Heavenly + `SR-89` (Luther Pass) to `SR-88` (Kirkwood)
-- **SR-88 (Carson Pass):** Jackson ↔ Kirkwood ↔ Carson Pass + `SR-89` (Luther Pass) to `US-50` (Heavenly)
+- **I-80 (Donner Pass):** Colfax ↔ Truckee ↔ Kings Beach (plus `SR-267`, `SR-89`, and `SR-28`)
+- **US-50 (Echo Summit):** Placerville ↔ Heavenly / South Lake Tahoe (plus `SR-89` Luther Pass connector)
+- **SR-88 (Carson Pass / Spur):** Jackson ↔ Kirkwood (plus `SR-89` Luther Pass connector)
+
+Live demo: **[https://tahoeroads.pages.dev](https://tahoeroads.pages.dev)**
 
 ## Features
-- **Live Caltrans Traffic Cameras** defaulting to lightweight 1-minute Snapshots with 1-tap direct Caltrans HLS live streams (`wzmedia.dot.ca.gov`) and 3-hour time-lapse scrubber
-- **Directional Command Deck:** Top Corridor + Travel Direction switchers synchronize closures, reachability-aware 4-leg route monitors, chain controls, elevation profile, CHP/Caltrans updates, and directional camera subsets
-- **Passenger-Car-First Defaults:** Commercial truck-only closures & restrictions are hidden by default with a one-click `Truck Info` toggle
-- **Interactive Corridor Maps:** Free Road, USGS Sierra Topo, and Esri Hybrid Satellite layers plus 1-click Google Maps Live Traffic route links
-- **Live CHP Dispatch & Caltrans Feeds:** Aggregates official Caltrans Districts 3 & 10 CWWP2 (`CCTV`, `CC`, `LCS`, `CMS`), Caltrans CHIN road bulletins (`/api/roads`), and CHP CAD XML (`/api/updates`) for Truckee, Gold Run, Placerville, South Lake Tahoe, and Amador, plus optional live X API v2 support (`X_BEARER_TOKEN`)
-- **Responsive Mobile, iPad & Desktop UI:** Optimized for Pixel 9/10, iPhone, iPad (portrait & landscape), and Desktop with Dark/Daylight themes and automatic build-update refresh
+
+### Road Conditions
+- **Directional Trip Control Deck:** Switch between I-80, US-50, and SR-88 plus Eastbound/Westbound travel direction to synchronize road closures, chain controls, cameras, maps, elevation profiles, and CHP/Caltrans alerts.
+- **Reachability-Aware Route Monitor:** Evaluates each highway leg and highlights whether alternate routes remain open (e.g., `SR-267` vs `SR-89` to Kings Beach), with passenger-car-first defaults and an optional **Commercial Trucks** toggle.
+- **Live Caltrans Traffic Cameras:** Lightweight 1-minute snapshots by default with 1-tap direct Caltrans HLS live video (`wzmedia.dot.ca.gov`), 3-hour time-lapse scrubber, and automatic per-refresh filtering that hides "Temporarily Unavailable" / "Down for Construction" camera placeholders until Caltrans restores them.
+- **Interactive Elevation Profile & Corridor Map:** Smooth Sierra spline elevation chart with chain-control and closure overlays, plus free Road, USGS Sierra Topo, and Esri Satellite maps with 1-click Google Maps live traffic links.
+- **Live CHP Dispatch & Caltrans Feeds:** Aggregates official Caltrans Districts 3 & 10 CWWP2 (`CCTV`, `CC`, `LCS`, `CMS`), Caltrans CHIN highway bulletins, and CHP CAD updates.
+- **Optional Web Push Alerts:** Per-device, per-route push notifications (`I-80`, `US-50`, `SR-88`) for road closures, reopenings, and chain-control changes via Cloudflare KV + 5-minute Cron Worker.
+
+### Travel Window Optimization
+- **4-Source Meteorological Ensemble (Direct CORS · $0):** Blends **NOAA 3 km HRRR/GFS**, **NOAA National Blend of Models (NBM)**, **European ECMWF IFS**, and **official NWS Sacramento hourly forecasts** alongside active NWS Winter Storm Warnings.
+- **36-Hour 4-Tier Bar Timeline:** Color-coded hourly road-impact forecast (**Go Window**, **Possible Gap / Chains Likely**, **Heavy Snow / Severe Chains**, and **Closure Risk**) accounting for overnight sub-freezing refreeze, cold-asphalt solar clearing, snowfall rate, wind gusts, whiteout visibility, and summit snow level.
+- **Back-Calculated Departure Windows & 5-Day Outlook:** Shows target departure windows by origin town (customizable in `js/08-storm-gap.js`) plus a 5-day pass outlook with multi-model agreement checks.
 
 ## Local Development
 
@@ -20,14 +29,20 @@ Real-time Sierra Nevada & Lake Tahoe highway monitoring web app covering Califor
 python server.py
 ```
 
-Serves on `http://0.0.0.0:8180` (accessible from any device on your home LAN).
+Serves on `http://0.0.0.0:8180` (accessible from any device on your local network).
 
-## Cloudflare Pages Deployment (Recommended — Unlimited Free Static Bandwidth)
+## Deploy Your Own Copy on Cloudflare Pages (Free Tier)
 
-Zero-build static frontend + Cloudflare Pages Functions in `/functions/api/`:
-- `/api/health` — API health, commit `buildId`, and X API status
-- `/api/hls` — 0-byte `307` redirect to validated `wzmedia.dot.ca.gov` streams
-- `/api/roads` — Caltrans CHIN bulletins (`I-80`, `SR-267`, `SR-89`, `SR-28`, `US-50`, `SR-88`)
-- `/api/updates` — Live CHP CAD XML + optional X API v2 (`X_BEARER_TOKEN` env var)
+Zero-build static frontend + lightweight Cloudflare Pages Functions in `/functions/api/`:
+- `/api/roads` — Caltrans CHIN highway bulletins (`I-80`, `SR-267`, `SR-89`, `SR-28`, `US-50`, `SR-88`)
+- `/api/updates` — Live CHP CAD XML + optional X API v2 (`X_BEARER_TOKEN`)
+- `/api/hls` — Lightweight playlist-only HLS resolver fallback (0 video bytes proxied)
+- `/api/alerts` — Optional Web Push subscription storage (requires `ALERTS_KV` binding + VAPID keys)
 
-Connect this repo in Cloudflare Pages with **Framework preset:** `None`, **Build command:** *(empty)*, **Build output directory:** `/`.
+1. Fork or clone this repository.
+2. In **Cloudflare Pages**, create a new project connected to your fork with:
+   - **Framework preset:** `None`
+   - **Build command:** *(leave blank)*
+   - **Build output directory:** `/`
+3. *(Optional)* Customize Eastbound/Westbound departure cities in `js/08-storm-gap.js` (`STORM_GAP_PASSES`).
+4. *(Optional — for Web Push alerts)* Create a KV namespace bound as `ALERTS_KV`, generate VAPID keys (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK`), and deploy `workers/alerts-cron/worker.js` with a `*/5 * * * *` cron trigger.

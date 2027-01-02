@@ -38,6 +38,7 @@ const state = {
   countdown: 60,
   cacheBust: Date.now(),
   lastFeedSyncAt: 0,
+  lastProxySyncAt: 0,
   favorites: new Set(JSON.parse(localStorage.getItem('i80_favs') || '[]')),
   theme: localStorage.getItem('i80_theme_v2') === 'dark' ? 'dark' : 'light',
   darkStyle: localStorage.getItem('i80_dark_style') || 'atmospheric',
@@ -207,7 +208,7 @@ async function init() {
   bindEvents();
   if (typeof initAlerts === 'function') initAlerts();
   setupElevationResizeObserver();
-  await detectHlsProxy();
+  state.hasHlsProxy = window.location.protocol !== 'file:';
   await fetchAllFeeds();
   if (typeof refreshStormGapForCorridor === 'function') refreshStormGapForCorridor(state.corridor);
   startTimers();

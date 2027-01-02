@@ -616,9 +616,23 @@ async function loadActivePushSubscribers(kv) {
   const subscribers = [];
   let cursor = undefined;
   do {
-    const listed = await kv.list({ prefix: 'push:', cursor, limit: 100 });
+    const listed = await kv.list({ prefix: 'push:', cursor, limit: 1000 });
     for (const key of listed.keys || []) {
-      const raw = await kv.get(key.name, 'json');
+      let raw = key.metadata && key.metadata.subscription?.endpoint && key.metadata.routes
+        ? key.metadata
+        : null;
+      if (!raw) {
+        raw = await kv.get(key.name, 'json');
+        if (raw && raw.subscription?.endpoint && raw.routes) {
+          // One-time backfill of KV metadata so future cron runs use 0 KV reads for this device
+          const compactMeta = { subscription: raw.subscription, routes: raw.routes };
+          if (JSON.stringify(compactMeta).length <= 950) {
+            try {
+              await kv.put(key.name, JSON.stringify(raw), { expirationTtl: 60 * 60 * 24 * 180, metadata: compactMeta });
+            } catch {}
+          }
+        }
+      }
       if (!raw || !raw.subscription?.endpoint || !raw.routes) continue;
       if (['i80', 'us50', 'sr88'].some((id) => Boolean(raw.routes[id]?.enabled))) {
         subscribers.push({ kvKey: key.name, ...raw });

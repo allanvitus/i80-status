@@ -1,17 +1,28 @@
 /* ==========================================================================
    Data Fetching & Parsing (Caltrans Districts 3 & 10 CWWP2 + CHIN + CHP CAD)
    ========================================================================== */
-async function fetchAllFeeds(isBackgroundMetaRefresh = false) {
+async function fetchAllFeeds(isBackgroundMetaRefresh = false, forceProxyRefresh = false) {
   dom.refreshNowBtn.classList.add('spinning');
   state.cacheBust = Date.now();
 
-  const roadsPromise = state.hasHlsProxy
-    ? fetchJson('/api/roads')
-    : Promise.reject(new Error('No backend roads API'));
+  // Direct Caltrans JSON feeds (CCTV, CC, LCS, CMS) refresh every 60s at 0 Cloudflare quota.
+  // Backend proxy calls (/api/roads CHIN + /api/updates CHP) refresh on initial load, manual refresh,
+  // or every 4 minutes in background to cut Cloudflare Function usage by ~4x.
+  const PROXY_REFRESH_INTERVAL_MS = 240000;
+  const shouldFetchProxy =
+    state.hasHlsProxy &&
+    (!isBackgroundMetaRefresh ||
+      forceProxyRefresh ||
+      !state.lastProxySyncAt ||
+      Date.now() - state.lastProxySyncAt >= PROXY_REFRESH_INTERVAL_MS);
 
-  const updatesPromise = state.hasHlsProxy
+  const roadsPromise = shouldFetchProxy
+    ? fetchJson('/api/roads')
+    : Promise.resolve(null);
+
+  const updatesPromise = shouldFetchProxy
     ? fetchJson('/api/updates')
-    : Promise.reject(new Error('No backend updates API'));
+    : Promise.resolve(null);
 
   const [
     d3CctvRes, d3CcRes, d3LcsRes, d3CmsRes,
@@ -71,7 +82,8 @@ async function fetchAllFeeds(isBackgroundMetaRefresh = false) {
   }
 
   // 5. Store raw CHIN bulletins & check if a newer production build was deployed
-  if (roadsRes.status === 'fulfilled' && roadsRes.value) {
+  if (shouldFetchProxy && roadsRes.status === 'fulfilled' && roadsRes.value) {
+    state.lastProxySyncAt = Date.now();
     const incomingBuild = roadsRes.value.buildId;
     if (incomingBuild && incomingBuild !== 'local') {
       if (!state.buildId) {
@@ -90,7 +102,7 @@ async function fetchAllFeeds(isBackgroundMetaRefresh = false) {
   computeClosuresAndRouteLegs(state.rawRoadsData);
 
   // 6. Store CHP CAD + optional X API updates
-  if (updatesRes.status === 'fulfilled' && updatesRes.value) {
+  if (shouldFetchProxy && updatesRes.status === 'fulfilled' && updatesRes.value) {
     state.liveUpdates = Array.isArray(updatesRes.value.items) ? updatesRes.value.items : [];
     state.xApiConfigured = Boolean(updatesRes.value.xApiConfigured);
   }

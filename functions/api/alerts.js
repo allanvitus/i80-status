@@ -128,9 +128,15 @@ export async function onRequestPost(context) {
     updatedAt: new Date().toISOString(),
   };
 
-  await env.ALERTS_KV.put(kvKey, JSON.stringify(record), {
-    expirationTtl: TTL_180_DAYS,
-  });
+  // Pack compact subscription + route prefs into KV metadata (<= 1024B limit) so the 5-min cron
+  // can read up to 1,000 subscribers per list() call with 0 per-subscriber KV get() reads.
+  const compactMeta = { subscription, routes: cleanRoutes };
+  const putOpts = { expirationTtl: TTL_180_DAYS };
+  if (JSON.stringify(compactMeta).length <= 950) {
+    putOpts.metadata = compactMeta;
+  }
+
+  await env.ALERTS_KV.put(kvKey, JSON.stringify(record), putOpts);
 
   if (action === 'test') {
     const activeCorridor = VALID_CORRIDORS.includes(body?.corridor) ? body.corridor : 'i80';
