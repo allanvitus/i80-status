@@ -24,6 +24,20 @@
   <link rel="stylesheet" href="css/01-base.css" />
   <link rel="stylesheet" href="css/02-panels.css" />
   <link rel="stylesheet" href="css/03-views.css" />
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('i80_theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+      var savedDarkStyle = localStorage.getItem('i80_dark_style');
+      if (savedDarkStyle === 'atmospheric' || savedDarkStyle === 'obsidian' || savedDarkStyle === 'carbon') {
+        document.documentElement.setAttribute('data-dark-style', savedDarkStyle);
+      }
+      var metaTc = document.querySelector('meta[name="theme-color"]');
+      if (metaTc && savedTheme === 'light') metaTc.setAttribute('content', '#f2f2f7');
+    } catch (e) {}
+  </script>
 </head>
 <body>
   <!-- Single-Row Frosted Navigation Topbar -->

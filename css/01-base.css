@@ -61,24 +61,24 @@
   --radius-pill: 9999px;
 }
 
-/* Dynamic Atmospheric Top Wash states */
-:root[data-corridor-state="clear"] {
+/* Dynamic Atmospheric Top Wash states (Dark Mode only) */
+:root[data-theme="dark"][data-corridor-state="clear"] {
   --atmosphere-grad: radial-gradient(ellipse 85% 42% at 50% -12%, rgba(77, 163, 255, 0.10), transparent 72%);
 }
-:root[data-corridor-state="chains"] {
+:root[data-theme="dark"][data-corridor-state="chains"] {
   --atmosphere-grad: radial-gradient(ellipse 85% 42% at 50% -12%, rgba(255, 176, 32, 0.11), transparent 72%);
 }
-:root[data-corridor-state="closed"] {
+:root[data-theme="dark"][data-corridor-state="closed"] {
   --atmosphere-grad: radial-gradient(ellipse 85% 42% at 50% -12%, rgba(255, 69, 58, 0.15), transparent 72%);
 }
 
-/* Option 2: Pure Neutral Obsidian (no atmospheric top wash) */
-:root[data-dark-style="obsidian"] {
+/* Option 2: Pure Neutral Obsidian (Dark Mode only) */
+:root[data-theme="dark"][data-dark-style="obsidian"] {
   --atmosphere-grad: none;
 }
 
-/* Option 3: Material 3 Cool Carbon (ultra-subtle cool slate-graphite) */
-:root[data-dark-style="carbon"] {
+/* Option 3: Material 3 Cool Carbon (Dark Mode only) */
+:root[data-theme="dark"][data-dark-style="carbon"] {
   --bg: #0b0d10;
   --bg-inset: #111419;
   --bg-card: #161a20;
@@ -95,7 +95,7 @@
 }
 
 /* Daylight Snow-Glare Light Mode (Apple Grouped Gray + Glare-Proof Contrast) */
-[data-theme="light"] {
+:root[data-theme="light"] {
   --bg: #f2f2f7;
   --bg-inset: #e8e8ed;
   --bg-card: #ffffff;

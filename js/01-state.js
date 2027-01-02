@@ -464,7 +464,7 @@ function syncThemeColorMeta() {
 function applyTheme(theme) {
   state.theme = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', state.theme);
-  localStorage.setItem('i80_theme', state.theme);
+  try { localStorage.setItem('i80_theme', state.theme); } catch {}
   if (dom.themeIconSun) dom.themeIconSun.classList.toggle('hidden', state.theme === 'light');
   if (dom.themeIconMoon) dom.themeIconMoon.classList.toggle('hidden', state.theme === 'dark');
   if (dom.themeToggleLabel) dom.themeToggleLabel.textContent = state.theme === 'light' ? 'Daylight' : 'Dark';
@@ -482,7 +482,7 @@ function applyDarkStyle(style) {
   const valid = ['atmospheric', 'obsidian', 'carbon'].includes(style) ? style : 'atmospheric';
   state.darkStyle = valid;
   document.documentElement.setAttribute('data-dark-style', valid);
-  localStorage.setItem('i80_dark_style', valid);
+  try { localStorage.setItem('i80_dark_style', valid); } catch {}
   document.querySelectorAll('[data-dark-style]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.darkStyle === valid);
   });
