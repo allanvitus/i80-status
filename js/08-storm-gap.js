@@ -762,13 +762,38 @@ function renderStormGapView() {
     ? `<span class="sg-stat-chip sg-chip-chains"><span class="sg-dot"></span>Chains ${escapeHtml(analysis.liveChainCode || 'R-2')} on ${escapeHtml(pass.route)} now</span>`
     : `<span class="sg-stat-chip sg-chip-open"><span class="sg-dot"></span>No chain controls now</span>`;
 
-  // Phase header labels above the 36-hour bar
-  const barHeadersHtml = analysis.segments
-    .map((seg) => {
+  // Phase header labels above the 36-hour bar (collision-free & right-edge-safe on Mobile, iPad & Desktop)
+  const isCompactBar = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+  const phasePriority = { closure: 1, clear: 2, gap: 3 };
+  const rawPhaseLabels = analysis.segments
+    .map((seg, idx) => {
       const leftPct = (seg.startIdx / 36) * 100;
-      if (seg.durationHrs < 2 && seg.startIdx > 0) return '';
-      return `<span class="sg-bar-phase sg-phase-${seg.tier}" style="left:${leftPct.toFixed(1)}%">${seg.barTag}</span>`;
+      const isRightAnchored = leftPct > 70;
+      const text = isCompactBar && seg.tier === 'closure' ? 'CLOSURE' : seg.barTag;
+      const estPctW = isCompactBar ? (text.length * 2.1 + 4) : (text.length * 1.15 + 3);
+      const startPct = isRightAnchored ? Math.max(0, 100 - estPctW) : leftPct;
+      const endPct = isRightAnchored ? 100 : Math.min(100, leftPct + estPctW);
+      return { seg, idx, leftPct, isRightAnchored, text, startPct, endPct, priority: phasePriority[seg.tier] || 3 };
     })
+    .sort((a, b) => a.priority - b.priority || a.idx - b.idx);
+
+  const placedPhases = [];
+  const keptPhases = [];
+  const phaseGapPct = isCompactBar ? 3.5 : 2.0;
+  rawPhaseLabels.forEach((p) => {
+    const overlaps = placedPhases.some((q) => !(p.endPct + phaseGapPct <= q.startPct || p.startPct >= q.endPct + phaseGapPct));
+    if (!overlaps) {
+      placedPhases.push({ startPct: p.startPct, endPct: p.endPct });
+      keptPhases.push(p);
+    }
+  });
+  keptPhases.sort((a, b) => a.idx - b.idx);
+
+  const barHeadersHtml = keptPhases
+    .map((p) => p.isRightAnchored
+      ? `<span class="sg-bar-phase sg-phase-${p.seg.tier} sg-phase-right" style="right:0">${p.text}</span>`
+      : `<span class="sg-bar-phase sg-phase-${p.seg.tier}" style="left:${p.leftPct.toFixed(1)}%">${p.text}</span>`
+    )
     .join('');
 
   // 36 vertical hourly bars
@@ -804,7 +829,7 @@ function renderStormGapView() {
     .map((seg) => {
       const departuresHtml = seg.departures.length > 0
         ? `
-          <div class="sg-depart-grid">
+          <div class="sg-depart-grid ${seg.departures.length === 3 ? 'depart-3' : ''}">
             ${seg.departures.map((d) => `
               <div class="sg-depart-tile">
                 <span class="sg-depart-town">${escapeHtml(d.town)}</span>

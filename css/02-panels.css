@@ -1057,6 +1057,13 @@
   white-space: nowrap;
 }
 
+.sg-bar-phase.sg-phase-right {
+  padding-left: 0;
+  padding-right: 5px;
+  border-left: none;
+  border-right: 1.5px solid currentColor;
+}
+
 .sg-phase-clear { color: var(--highway-green); }
 .sg-phase-gap { color: var(--amber); }
 .sg-phase-closure { color: var(--danger); }
@@ -1368,6 +1375,9 @@
   }
   .sg-depart-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sg-depart-grid.depart-3 .sg-depart-tile:first-child {
+    grid-column: 1 / -1;
   }
   .sg-day-row {
     grid-template-columns: 42px 9px minmax(0, 1fr) auto;
