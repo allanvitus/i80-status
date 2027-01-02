@@ -182,7 +182,7 @@ async function fetchStormGapData(corridorId, force = false) {
 
   const omUrl =
     `https://api.open-meteo.com/v1/forecast?latitude=${pass.lat}&longitude=${pass.lon}` +
-    `&hourly=temperature_2m,soil_temperature_0cm,snowfall,snow_depth,precipitation,wind_gusts_10m,weather_code` +
+    `&hourly=temperature_2m,soil_temperature_0cm,snowfall,snow_depth,precipitation,wind_gusts_10m,shortwave_radiation,weather_code` +
     `&models=gfs_seamless,ecmwf_ifs025` +
     `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch` +
     `&timezone=America%2FLos_Angeles&forecast_days=6`;
@@ -305,6 +305,10 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
       Number(h.precipitation_ecmwf_ifs025?.[i] || 0)
     );
 
+    const gfsSolar = h.shortwave_radiation_gfs_seamless?.[i];
+    const ecSolar = h.shortwave_radiation_ecmwf_ifs025?.[i];
+    const solarWm2 = typeof gfsSolar === 'number' ? gfsSolar : (typeof ecSolar === 'number' ? ecSolar : 0);
+
     // Open-Meteo returns snow_depth in feet when precipitation_unit=inch
     const depthFt = h.snow_depth_gfs_seamless?.[i] ?? h.snow_depth_ecmwf_ifs025?.[i] ?? null;
     const snowDepthIn = typeof depthFt === 'number' && Number.isFinite(depthFt) ? Math.round(depthFt * 12) : null;
@@ -323,45 +327,96 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
       groundF,
       gustMph,
       precipIn,
+      solarWm2,
       snowDepthIn
     });
   }
 
   if (rawHours.length < 12) return null;
 
-  // Score each hour using 3-hour rolling snowfall + wind gusts + road temp + live Caltrans state
+  // Stateful road-surface & chain-control persistence model:
+  // Models real Caltrans behavior: active chains persist through sub-freezing overnight darkness
+  // (refreeze / black ice) until morning solar radiation (>=140 W/m2) or above-freezing temps clear the asphalt.
+  let surfaceSnow = liveBlocked ? 2.4 : liveChains ? 0.55 : 0;
+  let chainsActive = Boolean(liveChains || liveBlocked);
+  let plowClearLagHrs = liveBlocked ? 2 : 0;
+  let dryHours = 0;
+
   const scoredHours = rawHours.map((hr, idx) => {
     const prev1 = rawHours[Math.max(0, idx - 1)].snowIn;
     const next1 = rawHours[Math.min(rawHours.length - 1, idx + 1)].snowIn;
     const rolling3h = hr.snowIn + prev1 + next1;
 
-    let tier = 'clear'; // 'clear' | 'gap' | 'closure'
+    const freezingSurface = hr.airF <= 31.5 && hr.groundF <= 32.5;
+    const isStrongSun = hr.solarWm2 >= 140;
+    const isDaylight = hr.solarWm2 >= 50;
+
+    // 1. Raw weather hazard for this hour
+    let rawClosure = false;
+    let rawSnowOrIce = false;
     if (avoidMode === 'chains') {
-      if (hr.snowIn >= 0.45 || rolling3h >= 1.5 || (hr.gustMph >= 48 && hr.snowIn >= 0.15)) {
-        tier = 'closure';
-      } else if (hr.snowIn >= 0.03 || (hr.precipIn >= 0.02 && hr.groundF <= 33) || hr.gustMph >= 35) {
-        tier = 'gap';
-      }
+      rawClosure = hr.snowIn >= 0.45 || rolling3h >= 1.5 || (hr.gustMph >= 48 && hr.snowIn >= 0.15);
+      rawSnowOrIce = hr.snowIn >= 0.03 || (hr.precipIn >= 0.02 && hr.groundF <= 33) || hr.gustMph >= 35;
     } else {
-      if (hr.snowIn >= 0.72 || rolling3h >= 2.1 || (hr.gustMph >= 55 && hr.snowIn >= 0.25)) {
-        tier = 'closure';
-      } else if (hr.snowIn >= 0.1 || rolling3h >= 0.38 || hr.gustMph >= 40) {
-        tier = 'gap';
+      rawClosure = hr.snowIn >= 0.72 || rolling3h >= 2.1 || (hr.gustMph >= 55 && hr.snowIn >= 0.25);
+      rawSnowOrIce = hr.snowIn >= 0.1 || rolling3h >= 0.38 || (hr.precipIn >= 0.03 && hr.groundF <= 32) || hr.gustMph >= 40;
+    }
+
+    // 2. Track road-surface snow/ice film accumulation & clearing
+    if (hr.snowIn >= 0.03) {
+      surfaceSnow = Math.min(8, surfaceSnow + hr.snowIn);
+      dryHours = 0;
+    } else if (hr.precipIn >= 0.03 && hr.groundF <= 32) {
+      surfaceSnow = Math.min(8, surfaceSnow + 0.15);
+      dryHours = 0;
+    } else {
+      dryHours += 1;
+      let clearRate = 0.03; // sub-freezing night: refreeze holds ice film
+      if (hr.airF >= 34 || hr.groundF >= 34) {
+        clearRate = isStrongSun ? 0.85 : 0.5;
+      } else if (isStrongSun) {
+        clearRate = hr.airF >= 26 ? 0.65 : 0.42; // dark asphalt absorbs solar radiation
+      } else if (isDaylight) {
+        clearRate = hr.airF >= 29 ? 0.3 : 0.14;
+      } else if (!freezingSurface) {
+        clearRate = 0.25;
+      }
+      surfaceSnow = Math.max(0, surfaceSnow - clearRate);
+    }
+
+    // 3. Update chain-control persistence state (with overnight refreeze hysteresis)
+    if (rawClosure || rawSnowOrIce || surfaceSnow >= 0.28) {
+      chainsActive = true;
+    } else if (chainsActive) {
+      const sunCleared = isStrongSun && hr.snowIn < 0.04 && surfaceSnow <= 0.28;
+      const warmCleared = (hr.airF >= 33.5 || hr.groundF >= 33.5) && hr.snowIn < 0.03 && surfaceSnow <= 0.22;
+      const dryDayCleared = isDaylight && dryHours >= 4 && hr.airF >= 28 && surfaceSnow <= 0.15;
+      if (sunCleared || warmCleared || dryDayCleared) {
+        chainsActive = false;
       }
     }
 
-    // Reconcile hour 0-1 with live Caltrans ground truth
-    if (idx <= 1) {
-      if (liveBlocked) {
-        tier = 'closure';
-      } else if (liveChains && avoidMode === 'chains' && tier === 'clear') {
-        tier = 'gap';
-      } else if (liveChains && idx === 0 && tier === 'clear' && hr.snowIn >= 0.02) {
-        tier = 'gap';
-      }
+    // 4. Reconcile with live Caltrans state & post-closure plow lag
+    let tier = 'clear';
+    let reason = 'clear';
+    if (rawClosure || (idx === 0 && liveBlocked)) {
+      tier = 'closure';
+      reason = 'closure';
+      plowClearLagHrs = Math.max(plowClearLagHrs, rawClosure ? 2 : 1);
+      chainsActive = true;
+    } else if (plowClearLagHrs > 0) {
+      plowClearLagHrs -= 1;
+      tier = 'gap';
+      reason = 'plow';
+    } else if (rawSnowOrIce) {
+      tier = 'gap';
+      reason = 'snow';
+    } else if (chainsActive) {
+      tier = 'gap';
+      reason = 'ice_chains';
     }
 
-    return { ...hr, rolling3h, tier };
+    return { ...hr, rolling3h, surfaceSnow, chainsActive, tier, reason };
   });
 
   // Smooth isolated 1-hour spikes/dips (indices 1..N-2) for clean visual readability
@@ -421,9 +476,17 @@ function analyzeStormGapForecast(forecastJson, pass, options = {}) {
           ? 'Wet roads or light flurries. No chains expected.'
           : `Light flurries (~${blendedTotal.toFixed(1)}" over ${durationHrs}h). Best window to cross.`);
     } else if (seg.tier === 'gap') {
+      const iceChainHrs = hrs.filter((x) => x.reason === 'ice_chains').length;
+      const plowHrs = hrs.filter((x) => x.reason === 'plow').length;
       label = segIdx === 0 ? 'Possible Gap' : 'Lighter Snow / Gap';
       barTag = 'GAP?';
-      summary = `Light snow, about ${blendedTotal.toFixed(1)}" in ${durationHrs} hr${durationHrs === 1 ? '' : 's'}${maxGust >= 20 ? `, gusts to ${maxGust} mph` : ''}. Expect chains, and only go if the road is open.`;
+      if (plowHrs >= Math.ceil(durationHrs / 2)) {
+        summary = `Snow tapering while plows clear the pass${maxGust >= 20 ? ` (gusts to ${maxGust} mph)` : ''}. Expect chains and delays until Caltrans reopens.`;
+      } else if (iceChainHrs >= Math.ceil(durationHrs * 0.5) && blendedTotal < 0.8) {
+        summary = `Little or no snow${maxGust >= 18 ? `, gusts to ${maxGust} mph` : ''}. Light ice possible in sub-freezing temps — expect chains until morning sun & plows clear the road.`;
+      } else {
+        summary = `Light snow, about ${blendedTotal.toFixed(1)}" in ${durationHrs} hr${durationHrs === 1 ? '' : 's'}${maxGust >= 20 ? `, gusts to ${maxGust} mph` : ''}. Expect chains, and only go if the road is open.`;
+      }
     } else {
       label = segIdx === 0 ? 'Heavy Snow / Closure Risk' : 'More heavy snow';
       barTag = 'CLOSURE RISK';
@@ -819,10 +882,22 @@ function renderStormGapView() {
     .join('');
 
   // Selected hour inspect readout
+  const formatScrubLine = (hr) => {
+    const chainNote = hr.tier === 'closure'
+      ? 'Closure risk'
+      : hr.reason === 'ice_chains'
+        ? 'Chains/ice hold'
+        : hr.reason === 'plow'
+          ? 'Plow clearing'
+          : hr.tier === 'gap'
+            ? 'Chains likely'
+            : 'No chains expected';
+    return `<strong>${formatDayClock(hr.epochMin, false)}</strong> · ${chainNote} · Snow ${hr.snowIn.toFixed(2)}"/hr (NOAA ${hr.gfsSnow.toFixed(2)}" / ECMWF ${hr.ecSnow.toFixed(2)}") · Air ${Math.round(hr.airF)}°F · Ground ${Math.round(hr.groundF)}°F · Gusts ${Math.round(hr.gustMph)} mph`;
+  };
   const selHr = stormGapState.selectedHourIdx !== null ? analysis.hours36[stormGapState.selectedHourIdx] : null;
   const scrubReadoutHtml = selHr
-    ? `<strong>${formatDayClock(selHr.epochMin, false)}</strong> · Snow ${selHr.snowIn.toFixed(2)}"/hr (NOAA ${selHr.gfsSnow.toFixed(2)}" / ECMWF ${selHr.ecSnow.toFixed(2)}") · Air ${Math.round(selHr.airF)}°F · Ground ${Math.round(selHr.groundF)}°F · Gusts ${Math.round(selHr.gustMph)} mph`
-    : 'Tap or hover any bar to inspect hourly snowfall, wind gusts, and NOAA vs. ECMWF models.';
+    ? formatScrubLine(selHr)
+    : 'Tap or hover any bar to inspect hourly snowfall, chain/ice persistence, wind gusts, and NOAA vs. ECMWF models.';
 
   // Storyline timeline blocks
   const timelineHtml = analysis.segments
@@ -981,7 +1056,7 @@ function renderStormGapView() {
     const hr = analysis.hours36[idx];
     const readout = document.getElementById('sgScrubReadout');
     if (readout && hr) {
-      readout.innerHTML = `<strong>${formatDayClock(hr.epochMin, false)}</strong> · Snow ${hr.snowIn.toFixed(2)}"/hr (NOAA ${hr.gfsSnow.toFixed(2)}" / ECMWF ${hr.ecSnow.toFixed(2)}") · Air ${Math.round(hr.airF)}°F · Ground ${Math.round(hr.groundF)}°F · Gusts ${Math.round(hr.gustMph)} mph`;
+      readout.innerHTML = formatScrubLine(hr);
     }
     container.querySelectorAll('.sg-bar').forEach((b, i) => b.classList.toggle('is-selected', i === idx));
   };
