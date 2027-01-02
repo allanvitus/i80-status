@@ -243,8 +243,48 @@ function renderLiveUpdates() {
 }
 
 /* ==========================================================================
-   Interactive Sierra Elevation Profile (SVG — adapts to I-80, US-50, SR-88)
+   Interactive Sierra Elevation Profile (Monotone Cubic Spline + Scrubbing)
    ========================================================================== */
+function buildMonotoneSplinePath(pts) {
+  const n = pts.length;
+  if (n === 0) return '';
+  if (n === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  if (n === 2) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
+
+  // Fritsch-Carlson monotone cubic Hermite interpolation (smooth terrain, zero overshoot)
+  const dx = [];
+  const dy = [];
+  const m = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx[i] = Math.max(0.001, pts[i + 1].x - pts[i].x);
+    dy[i] = pts[i + 1].y - pts[i].y;
+    m[i] = dy[i] / dx[i];
+  }
+  const tangents = new Array(n).fill(0);
+  tangents[0] = m[0];
+  tangents[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) {
+      tangents[i] = 0;
+    } else {
+      const w1 = 2 * dx[i] + dx[i - 1];
+      const w2 = dx[i] + 2 * dx[i - 1];
+      tangents[i] = (w1 + w2) / (w1 / m[i - 1] + w2 / m[i]);
+    }
+  }
+
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const segDx = dx[i] / 3;
+    const cp1x = pts[i].x + segDx;
+    const cp1y = pts[i].y + tangents[i] * segDx;
+    const cp2x = pts[i + 1].x - segDx;
+    const cp2y = pts[i + 1].y - tangents[i + 1] * segDx;
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${pts[i + 1].x.toFixed(1)} ${pts[i + 1].y.toFixed(1)}`;
+  }
+  return d;
+}
+
 function renderElevationProfile() {
   const svg = dom.elevationSvg;
   const cfg = getCorridorConfig();
@@ -299,24 +339,24 @@ function renderElevationProfile() {
   }
   if (spinePts.length < 2) return;
 
-  const linePath = spinePts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const linePath = buildMonotoneSplinePath(spinePts);
   const baseY = padT + plotH;
   const areaPath = `${linePath} L ${spinePts[spinePts.length - 1].x.toFixed(1)} ${baseY} L ${spinePts[0].x.toFixed(1)} ${baseY} Z`;
 
-  // Dashed connecting highway curve (SR-267 for I-80; SR-89 Luther Pass <-> Kirkwood/Heavenly for US-50 & SR-88)
+  // Dashed connecting highway curve (SR-267 for I-80)
   const connLeg = state.routeLegStatus.find((l) => l.route === cfg.connectorRouteKey);
-  const connStroke = connLeg?.level === 'closed' ? '#ef4444' : connLeg?.level === 'chains' || connLeg?.level === 'truck' ? '#f59e0b' : '#10b981';
+  const connStroke = connLeg?.level === 'closed' ? '#ff453a' : connLeg?.level === 'chains' || connLeg?.level === 'truck' ? '#ffb020' : '#30d158';
   const connPts = (cfg.connectorCurve || []).map((p) => ({ x: xForMP(p.mp), y: yForElev(p.elev) }));
-  const connLinePath = connPts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const connLinePath = connPts.length > 1 ? buildMonotoneSplinePath(connPts) : '';
   const connDotsSvg = connPts
     .slice(1)
     .map((p, idx) => {
       const isEnd = idx === connPts.length - 2;
-      return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isEnd ? 4.6 : 3.4}" fill="${connStroke}" stroke="${isEnd ? '#ffffff' : '#0b1117'}" stroke-width="${isEnd ? 1.8 : 1.4}" />`;
+      return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isEnd ? 4.4 : 3.2}" fill="${connStroke}" stroke="${isEnd ? '#ffffff' : 'var(--bg-card)'}" stroke-width="${isEnd ? 1.8 : 1.5}" />`;
     })
     .join('');
 
-  // Chain control band (active direction on primary highway)
+  // Chain control band (clipped strictly underneath the mountain terrain curve — zero sky curtains)
   const chainRange = getActiveChainRange();
   let chainBandSvg = '';
   if (chainRange) {
@@ -325,12 +365,12 @@ function renderElevationProfile() {
     const leftX = Math.min(x1, x2);
     const widthX = Math.max(8, Math.abs(x2 - x1));
     chainBandSvg = `
-      <rect x="${leftX.toFixed(1)}" y="${padT}" width="${widthX.toFixed(1)}" height="${plotH}" fill="url(#chainBandGrad)" rx="4" />
-      <rect x="${leftX.toFixed(1)}" y="${baseY - 4}" width="${widthX.toFixed(1)}" height="4" fill="#f59e0b" rx="2" />
+      <rect x="${leftX.toFixed(1)}" y="${padT}" width="${widthX.toFixed(1)}" height="${plotH}" fill="url(#chainBandGrad)" clip-path="url(#elevTerrainClip)" />
+      <rect x="${leftX.toFixed(1)}" y="${baseY - 4}" width="${widthX.toFixed(1)}" height="4" fill="var(--amber)" rx="2" />
     `;
   }
 
-  // Road closure bands + bold crimson clipped curve overlay + smart-positioned CLOSED pills (drawn on top)
+  // Road closure bands (clipped strictly under terrain curve) + bold crimson curve overlay + crisp CLOSED pills
   const sampleCurveYAtX = (targetX) => {
     for (let i = 1; i < spinePts.length; i++) {
       const a = spinePts[i - 1];
@@ -353,19 +393,18 @@ function renderElevationProfile() {
       const widthX = Math.max(18, Math.abs(x2 - x1));
       const midX = leftX + widthX / 2;
       closureClipRects.push(`<rect x="${leftX.toFixed(1)}" y="0" width="${widthX.toFixed(1)}" height="${H}" />`);
-      const pillW = 46;
-      const pillH = 15;
+      const pillW = 48;
+      const pillH = 16;
       const pillX = Math.max(padL + 2, Math.min(W - padR - pillW - 2, midX - pillW / 2));
       const curveY = sampleCurveYAtX(pillX + pillW / 2);
-      // Place CLOSED pill below high mountain curves (zero line/dot overlap) and above low foothill curves
       const pillY = curveY < padT + plotH * 0.55 ? baseY - pillH - 10 : padT + 3;
       closurePillItems.push(`
-        <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="${pillH}" rx="4" fill="#dc2626" stroke="rgba(15,23,42,0.45)" stroke-width="1" />
-        <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 10.5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700">CLOSED</text>
+        <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="${pillH}" rx="8" fill="#d92d20" stroke="var(--bg-card)" stroke-width="1" />
+        <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 11).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="8.5" font-weight="700" letter-spacing="0.03em">CLOSED</text>
       `);
       return `
-        <rect x="${leftX.toFixed(1)}" y="${padT}" width="${widthX.toFixed(1)}" height="${plotH}" fill="url(#closureBandGrad)" rx="4" />
-        <rect x="${leftX.toFixed(1)}" y="${baseY - 6}" width="${widthX.toFixed(1)}" height="6" fill="#ef4444" rx="2" />
+        <rect x="${leftX.toFixed(1)}" y="${padT}" width="${widthX.toFixed(1)}" height="${plotH}" fill="url(#closureBandGrad)" clip-path="url(#elevTerrainClip)" />
+        <rect x="${leftX.toFixed(1)}" y="${baseY - 5}" width="${widthX.toFixed(1)}" height="5" fill="#ff453a" rx="2.5" />
       `;
     })
     .join('');
@@ -374,7 +413,7 @@ function renderElevationProfile() {
     ? `<clipPath id="elevClosureClip">${closureClipRects.join('')}</clipPath>`
     : '';
   const closureCurveOverlay = closureClipRects.length > 0
-    ? `<path d="${linePath}" fill="none" stroke="#ef4444" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#elevClosureClip)" />`
+    ? `<path d="${linePath}" fill="none" stroke="#ff453a" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#elevClosureClip)" />`
     : '';
 
   const gridSvg = (cfg.elevTicks || [2500, 5000, 7200])
@@ -419,7 +458,7 @@ function renderElevationProfile() {
     .sort((a, b) => a.x - b.x);
 
   const isLight = state.theme === 'light';
-  const accentStroke = isLight ? '#0284c7' : '#38bdf8';
+  const accentStroke = isLight ? '#0066cc' : '#4da3ff';
 
   const pinsSvg = camPinPts
     .map((pt, idx) => {
@@ -432,12 +471,12 @@ function renderElevationProfile() {
       const isClosed = Boolean(getClosureForCamera(c));
       const isSummit = c.elevation >= 6500;
       const isVisible = visibleIds.has(c.id);
-      const fill = isClosed ? '#ef4444' : isSummit ? '#e0f2fe' : accentStroke;
-      const stroke = isClosed ? '#ffffff' : isSummit ? '#0284c7' : (isLight ? '#ffffff' : '#0b1117');
+      const fill = isClosed ? '#ff453a' : isSummit ? '#e6f2ff' : accentStroke;
+      const stroke = isClosed ? '#ffffff' : isSummit ? accentStroke : 'var(--bg-card)';
       return `
         <g class="elev-pin-group" data-pin-cam="${c.id}" opacity="${isVisible ? '1' : '0.26'}" tabindex="0" role="button" aria-label="${escapeHtml(c.shortName)} at ${c.elevation} feet">
           <circle class="elev-pin-ring" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="12" />
-          <circle class="elev-pin-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isVisible && (isSummit || isClosed) ? 5.2 : isVisible ? 4.4 : 3.4}" fill="${fill}" stroke="${stroke}" stroke-width="${isVisible ? 2 : 1.3}" />
+          <circle class="elev-pin-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isVisible && (isSummit || isClosed) ? 5.0 : isVisible ? 4.2 : 3.2}" fill="${fill}" stroke="${stroke}" stroke-width="${isVisible ? 2 : 1.4}" />
         </g>
       `;
     })
@@ -446,31 +485,82 @@ function renderElevationProfile() {
   svg.innerHTML = `
     <defs>
       <linearGradient id="elevFillGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${accentStroke}" stop-opacity="${isLight ? '0.24' : '0.34'}" />
-        <stop offset="100%" stop-color="${accentStroke}" stop-opacity="0.02" />
+        <stop offset="0%" stop-color="${accentStroke}" stop-opacity="${isLight ? '0.20' : '0.26'}" />
+        <stop offset="55%" stop-color="${accentStroke}" stop-opacity="${isLight ? '0.05' : '0.07'}" />
+        <stop offset="100%" stop-color="${accentStroke}" stop-opacity="0" />
       </linearGradient>
       <linearGradient id="chainBandGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.16" />
-        <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.03" />
+        <stop offset="0%" stop-color="#ffb020" stop-opacity="${isLight ? '0.28' : '0.32'}" />
+        <stop offset="100%" stop-color="#ffb020" stop-opacity="0.06" />
       </linearGradient>
       <linearGradient id="closureBandGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ef4444" stop-opacity="0.36" />
-        <stop offset="100%" stop-color="#ef4444" stop-opacity="0.08" />
+        <stop offset="0%" stop-color="#ff453a" stop-opacity="${isLight ? '0.36' : '0.46'}" />
+        <stop offset="100%" stop-color="#ff453a" stop-opacity="0.10" />
       </linearGradient>
+      <clipPath id="elevTerrainClip"><path d="${areaPath}" /></clipPath>
       ${closureClipDef}
     </defs>
     ${gridSvg}
+    <path d="${areaPath}" fill="url(#elevFillGrad)" />
     ${chainBandSvg}
     ${closureBandsSvg}
-    <path d="${areaPath}" fill="url(#elevFillGrad)" />
-    <path d="${linePath}" fill="none" stroke="${accentStroke}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+    <path d="${linePath}" fill="none" stroke="${accentStroke}" stroke-width="6" stroke-opacity="${isLight ? '0.08' : '0.16'}" stroke-linejoin="round" stroke-linecap="round" />
+    <path d="${linePath}" fill="none" stroke="${accentStroke}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />
     ${closureCurveOverlay}
-    ${connLinePath ? `<path d="${connLinePath}" fill="none" stroke="${connStroke}" stroke-width="2.2" stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round" />` : ''}
+    ${connLinePath ? `<path d="${connLinePath}" fill="none" stroke="${connStroke}" stroke-width="2.1" stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round" />` : ''}
     ${connDotsSvg}
+    <line id="elevScrubLine" class="elev-scrub-line hidden" x1="0" y1="${padT}" x2="0" y2="${baseY}" />
     ${landmarksSvg}
     ${pinsSvg}
     ${closurePillsSvg}
   `;
+
+  const scrubLine = svg.querySelector('#elevScrubLine');
+  const showTipForCam = (cam, cx, cy) => {
+    const closure = getClosureForCamera(cam);
+    const chainCode = getChainStatusForCamera(cam);
+    const tag = closure ? ' · Road Closure' : chainCode ? ` · ${chainCode}` : '';
+    dom.elevationTooltip.innerHTML = `
+      <strong>${escapeHtml(cam.shortName)}</strong>
+      <span>${cam.elevation.toLocaleString()} ft · ${escapeHtml(cam.route || cfg.primaryRoute)} MP ${cam.milepost.toFixed(1)}${tag}</span>
+    `;
+    const pctX = Math.max(12, Math.min(88, (cx / W) * 100));
+    dom.elevationTooltip.style.left = `${pctX}%`;
+    dom.elevationTooltip.style.top = `${(cy / H) * 100}%`;
+    dom.elevationTooltip.classList.remove('hidden');
+    if (scrubLine) {
+      scrubLine.setAttribute('x1', cx.toFixed(1));
+      scrubLine.setAttribute('x2', cx.toFixed(1));
+      scrubLine.classList.remove('hidden');
+    }
+  };
+  const hideTip = () => {
+    dom.elevationTooltip.classList.add('hidden');
+    if (scrubLine) scrubLine.classList.add('hidden');
+  };
+
+  // Continuous Apple-Weather-style pointer scrubbing across the elevation curve
+  svg.onpointermove = (e) => {
+    if (camPinPts.length === 0) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const svgX = ((e.clientX - rect.left) / rect.width) * W;
+    let nearest = camPinPts[0];
+    let bestDist = Math.abs(svgX - nearest.x);
+    for (let i = 1; i < camPinPts.length; i++) {
+      const dist = Math.abs(svgX - camPinPts[i].x);
+      if (dist < bestDist) {
+        bestDist = dist;
+        nearest = camPinPts[i];
+      }
+    }
+    if (bestDist <= 68) {
+      showTipForCam(nearest.cam, nearest.x, nearest.y);
+    } else {
+      hideTip();
+    }
+  };
+  svg.onpointerleave = hideTip;
 
   svg.querySelectorAll('.elev-pin-group').forEach((g) => {
     const camId = g.getAttribute('data-pin-cam');
@@ -479,20 +569,8 @@ function renderElevationProfile() {
 
     const showTip = () => {
       const dot = g.querySelector('.elev-pin-dot');
-      const cx = parseFloat(dot.getAttribute('cx'));
-      const cy = parseFloat(dot.getAttribute('cy'));
-      const closure = getClosureForCamera(cam);
-      const chainCode = getChainStatusForCamera(cam);
-      const tag = closure ? ' · ROAD CLOSURE' : chainCode ? ` · ${chainCode}` : '';
-      dom.elevationTooltip.innerHTML = `
-        <strong>${escapeHtml(cam.shortName)}</strong>
-        <span>${cam.elevation.toLocaleString()} ft · ${escapeHtml(cam.route || cfg.primaryRoute)} MP ${cam.milepost.toFixed(1)}${tag}</span>
-      `;
-      dom.elevationTooltip.style.left = `${(cx / W) * 100}%`;
-      dom.elevationTooltip.style.top = `${(cy / H) * 100}%`;
-      dom.elevationTooltip.classList.remove('hidden');
+      showTipForCam(cam, parseFloat(dot.getAttribute('cx')), parseFloat(dot.getAttribute('cy')));
     };
-    const hideTip = () => dom.elevationTooltip.classList.add('hidden');
 
     g.addEventListener('mouseenter', showTip);
     g.addEventListener('focus', showTip);

@@ -71,6 +71,8 @@ function renderCameras() {
         : cam.direction === 'East' ? 'EB' : cam.direction === 'West' ? 'WB' : (cam.route || cfg.primaryRoute);
       const dirClass = cam.direction === 'East' ? 'dir-eb' : cam.direction === 'West' ? 'dir-wb' : 'dir-both';
       const hasVideo = Boolean(cam.streamingVideoURL);
+      const placeMatchesName = cam.place && cam.shortName && cam.shortName.toLowerCase().includes(cam.place.toLowerCase());
+      const rightPlaceLabel = !placeMatchesName && cam.place ? cam.place : '';
 
       return `
         <article class="cam-card ${closure ? 'cam-closed' : ''}" data-cam-id="${cam.id}">
@@ -80,13 +82,13 @@ function renderCameras() {
               src="${escapeHtml(buildImgUrl(cam.currentImageURL))}"
               alt="${escapeHtml(cam.name)} traffic camera"
               loading="lazy"
-              onerror="this.alt='Snapshot temporarily unavailable'; this.style.opacity='0.35';"
+              onload="this.parentElement.classList.add('is-loaded');"
+              onerror="this.parentElement.classList.add('is-loaded'); this.alt='Snapshot temporarily unavailable'; this.style.opacity='0.35';"
             />
             <video class="cam-video hidden" muted playsinline autoplay></video>
 
             <div class="cam-overlay-top">
               <div class="cam-badges-left">
-                <span class="hud-pill ${isSummit ? 'elev-summit' : ''}">${cam.elevation.toLocaleString()} FT</span>
                 ${closure ? `<span class="hud-pill hud-closed" data-closure-badge="${cam.id}">CLOSED</span>` : ''}
                 ${chainCode ? `<span class="hud-pill hud-chain">${escapeHtml(chainCode)}</span>` : ''}
                 <span class="hud-pill hud-live-streaming hidden" data-live-badge="${cam.id}">
@@ -121,13 +123,13 @@ function renderCameras() {
             </div>
             <div class="cam-meta-row">
               <div class="cam-meta-left">
-                <span class="cam-step-num">#${String(stepIdx).padStart(2, '0')}</span>
+                <span class="cam-elev-val ${isSummit ? 'is-summit' : ''}">${cam.elevation.toLocaleString()} ft</span>
                 <span class="dot">·</span>
-                <span class="mono">${escapeHtml(cam.route || cfg.primaryRoute)} MP ${cam.milepost.toFixed(1)}</span>
+                <span>${escapeHtml(cam.route || cfg.primaryRoute)} MP ${cam.milepost.toFixed(1)}</span>
                 <span class="dot">·</span>
                 <span>${escapeHtml(cam.county)} Co.</span>
               </div>
-              <span class="muted small">${escapeHtml(cam.place)}</span>
+              ${rightPlaceLabel ? `<span class="muted small">${escapeHtml(rightPlaceLabel)}</span>` : ''}
             </div>
           </div>
         </article>
@@ -301,6 +303,11 @@ function toggleCardLiveStream(camId, btn) {
       card.querySelector('.cam-img')?.classList.remove('hidden');
       card.querySelector(`[data-live-badge="${camId}"]`)?.classList.add('hidden');
       card.querySelector(`[data-connecting-badge="${camId}"]`)?.classList.add('hidden');
+      const statusTag = card.querySelector(`[data-status-tag="${camId}"]`);
+      if (statusTag) {
+        const timeShort = new Date(state.cacheBust).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        statusTag.textContent = `Updated ${timeShort}`;
+      }
     }
     btn.classList.remove('active-stream', 'connecting-stream');
     btn.textContent = '▶ LIVE';
@@ -336,14 +343,15 @@ function startCardStream(camId, btn, autoReconnect) {
 
   const revealVideo = () => {
     if (!state.activeCardStreams.has(camId)) return;
+    card.querySelector('.cam-media-wrap')?.classList.add('is-loaded');
     video.classList.remove('cam-video-loading', 'hidden');
     img.classList.add('hidden');
     connBadge?.classList.add('hidden');
     liveBadge?.classList.remove('hidden');
     btn.classList.remove('connecting-stream');
     btn.classList.add('active-stream');
-    btn.textContent = '■ LIVE';
-    if (statusTag) statusTag.textContent = 'Streaming live HLS';
+    btn.textContent = '■ Stop';
+    if (statusTag) statusTag.textContent = 'Live HLS stream';
   };
 
   const streamHandle = attachHlsStream(video, cam.streamingVideoURL, {

@@ -114,18 +114,11 @@ function renderAlertButtonsUI() {
     const pref = alertState.routes[id] || { enabled: false, dir: 'eb' };
     if (pref.enabled) enabledCount++;
 
-    // 1. Per-route toggle button on top Corridor Switcher cards
-    const cardBtn = document.querySelector(`[data-alert-route="${id}"]`);
-    if (cardBtn) {
-      cardBtn.classList.toggle('is-on', pref.enabled);
-      cardBtn.setAttribute('aria-pressed', String(pref.enabled));
-      cardBtn.title = pref.enabled
-        ? `${ALERT_ROUTE_META[id].label} alerts ON (${dirFullLabel(pref.dir)}) — tap to turn OFF`
-        : `Turn ON push alerts for ${ALERT_ROUTE_META[id].label}`;
-      const lbl = cardBtn.querySelector('.route-alert-label');
-      if (lbl) {
-        lbl.textContent = pref.enabled ? `${dirShortLabel(pref.dir)} On` : 'Alerts';
-      }
+    // 1. Silent active-alert dot on top Corridor Segmented Pill
+    const segDot = document.getElementById(`corridorAlertDot_${id}`);
+    if (segDot) {
+      segDot.classList.toggle('hidden', !pref.enabled);
+      segDot.title = pref.enabled ? `${ALERT_ROUTE_META[id].label} alerts ON (${dirFullLabel(pref.dir)})` : '';
     }
 
     // 2. Modal per-route toggle & direction pills
@@ -146,13 +139,18 @@ function renderAlertButtonsUI() {
     });
   });
 
-  // 3. Header Bell Button badge
+  // 3. Header Bell Button & Mobile Bottom Dock Alerts badge
   const headerBtn = document.getElementById('alertsModalBtn');
   const headerBadge = document.getElementById('alertsActiveBadge');
   if (headerBtn) headerBtn.classList.toggle('has-active-alerts', enabledCount > 0);
   if (headerBadge) {
     headerBadge.textContent = String(enabledCount);
     headerBadge.classList.toggle('hidden', enabledCount === 0);
+  }
+  const dockBadge = document.getElementById('dockAlertBadge');
+  if (dockBadge) {
+    dockBadge.textContent = String(enabledCount);
+    dockBadge.classList.toggle('hidden', enabledCount === 0);
   }
 
   // 4. Platform guidance banners inside modal
@@ -435,8 +433,9 @@ async function initAlerts() {
   loadLocalAlertPrefs();
   renderAlertButtonsUI();
 
-  // Header bell button
+  // Header bell button & Mobile bottom dock Alerts tab
   document.getElementById('alertsModalBtn')?.addEventListener('click', openAlertsModal);
+  document.getElementById('dockAlertsBtn')?.addEventListener('click', openAlertsModal);
 
   // Per-route bell buttons directly on the 3 Corridor Switcher cards
   document.querySelectorAll('[data-alert-route]').forEach((btn) => {

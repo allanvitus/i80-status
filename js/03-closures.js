@@ -3,6 +3,49 @@
    Supports I-80 (Colfax <-> Kings Beach), US-50 (Placerville <-> Heavenly + SR-89),
    and SR-88 (Jackson <-> Kirkwood + SR-89)
    ========================================================================== */
+function humanizeCaltransPlace(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  s = s
+    .replace(/\bJWO\b/gi, 'W of')
+    .replace(/\bJEO\b/gi, 'E of')
+    .replace(/\bWO\b/gi, 'W of')
+    .replace(/\bEO\b/gi, 'E of')
+    .replace(/\bJCT\b/gi, 'Jct')
+    .replace(/\bHWY\b/gi, 'Hwy')
+    .replace(/\s+-\s+/g, ' – ');
+  // Only title-case when the string is predominantly ALL-CAPS Caltrans telemetry
+  const letters = s.replace(/[^a-zA-Z]/g, '');
+  const upperCount = (s.match(/[A-Z]/g) || []).length;
+  if (letters.length >= 4 && upperCount / letters.length > 0.72) {
+    const keepUpper = new Set(['I-80', 'US-50', 'SR-88', 'SR-89', 'SR-267', 'SR-28', 'EB', 'WB', 'NB', 'SB', 'R-1', 'R-2', 'R-3', 'R-0', 'W', 'E', 'N', 'S', 'CA', 'CHP']);
+    const lowerWords = new Set(['of', 'at', 'to', 'in', 'on', 'the', 'and', 'for', 'or', 'by', 'from', 'near', 'via']);
+    s = s
+      .toLowerCase()
+      .replace(/\b([a-z0-9'-]+)\b/g, (word, _g, idx) => {
+        const up = word.toUpperCase();
+        if (keepUpper.has(up)) return up;
+        if (idx > 0 && lowerWords.has(word)) return word;
+        return word.charAt(0).toUpperCase() + word.slice(1);
+      });
+  }
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function formatClosureBannerText(c) {
+  const cleanTitle = humanizeCaltransPlace(stripLeadingRoutePrefix(c.title, c.route).replace(/^CLOSED\s+at\s+/i, ''));
+  let detail = humanizeCaltransPlace(c.detail || '');
+  // Strip duplicated location prefix (e.g. "Peddler Vista (East) — Closed to traffic.")
+  if (cleanTitle) {
+    const escaped = cleanTitle.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+    detail = detail.replace(new RegExp(`^${escaped}\\s*(?:\\(([^)]+)\\))?\\s*[—–:-]*\\s*`, 'i'), (_m, dir) =>
+      dir ? `${dir}bound · ` : ''
+    );
+  }
+  detail = detail.replace(/\b(East|West|North|South)boundbound\b/gi, '$1bound').trim();
+  return { title: cleanTitle || c.route, detail: detail || 'Closed to traffic.' };
+}
+
 function normalizeDirCode(rawDir) {
   const d = String(rawDir || '').trim().toLowerCase();
   if (!d || d === 'both' || d === 'all' || d === 'none' || d === 'n/a' || d.includes('/')) return 'both';
@@ -92,6 +135,8 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
   allDirCC
     .filter((cc) => cc.isClosed)
     .forEach((cc) => {
+      const nicePlace = humanizeCaltransPlace(cc.name);
+      const dirText = cc.direction ? `${humanizeCaltransPlace(cc.direction)}bound` : cc.route;
       closures.push({
         source: corridorId === 'i80' ? 'Caltrans D3 CC' : 'Caltrans CC',
         route: cc.route,
@@ -102,8 +147,8 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
         endMP: cc.milepost,
         lat: cc.lat,
         lon: cc.lon,
-        title: `${cc.route} CLOSED at ${cc.name}`,
-        detail: `${cc.name} (${cc.direction || cc.route}) — ${cc.passengerDesc || 'Closed to traffic.'}`
+        title: `${cc.route} Closed at ${nicePlace}`,
+        detail: `${dirText} · ${cc.passengerDesc || 'Closed to traffic.'}`
       });
     });
 
@@ -307,8 +352,8 @@ function buildClosuresAndLegsForCorridor(roadsData, corridorId, order = state.or
       return { ...leg, level: 'truck', badge: 'TRUCK CLOSURE', badgeClass: 'badge-truck', detail: truckClosure.detail };
     }
     if (highestCC) {
-      const places = Array.from(new Set(activeCC.map((c) => c.name.split(' - ')[0].split(' (')[0]))).slice(0, 2);
-      return { ...leg, level: 'chains', badge: `${highestCC} CHAINS`, badgeClass: 'badge-chains', detail: `Open · Chains required (${places.join(', ')})` };
+      const places = Array.from(new Set(activeCC.map((c) => humanizeCaltransPlace(c.name.split(' - ')[0].split(' (')[0])))).slice(0, 2);
+      return { ...leg, level: 'chains', badge: `${highestCC} CHAINS`, badgeClass: 'badge-chains', detail: `Chains required (${places.join(', ')})` };
     }
     return { ...leg, level: 'open', badge: 'OPEN', badgeClass: 'badge-open', detail: leg.clearDetail || 'No closures or chain controls reported' };
   };
@@ -354,30 +399,37 @@ function computeClosuresAndRouteLegs(roadsData) {
   state.routeLegStatus = activeRes.routeLegStatus;
   state.connectorLegStatus = activeRes.connectorLegStatus || [];
 
-  // Update the live status badge on each of the 3 top corridor switcher tabs
+  // Update live status badges on Desktop/iPad top segmented pill AND Mobile Bottom Dock dots
   ['i80', 'us50', 'sr88'].forEach((corId) => {
     const el = document.getElementById(`corridorStatus_${corId}`);
-    if (!el) return;
+    const dockDot = document.getElementById(`dockDot_${corId}`);
     const res = corId === state.corridor
       ? activeRes
       : buildClosuresAndLegsForCorridor(roadsData, corId, state.order);
     const blockage = getCorridorBlockageStatus(corId, res.routeLegStatus);
     const chainLeg = res.routeLegStatus.find((l) => l.level === 'chains' || l.level === 'truck');
     const laneLeg = res.routeLegStatus.find((l) => l.level === 'lane');
-    el.className = 'corridor-tab-status';
+
+    let stClass = 'st-open';
+    let stText = 'OPEN';
     if (blockage.routeBlocked) {
-      el.classList.add('st-closed');
-      el.textContent = 'CLOSED';
+      stClass = 'st-closed';
+      stText = 'CLOSED';
     } else if (chainLeg) {
-      el.classList.add('st-chains');
+      stClass = 'st-chains';
       const codeMatch = chainLeg.badge.match(/R-[123]/);
-      el.textContent = codeMatch ? codeMatch[0] : 'CHAINS';
+      stText = codeMatch ? codeMatch[0] : 'CHAINS';
     } else if (blockage.hasAltClosure || laneLeg) {
-      el.classList.add('st-chains');
-      el.textContent = 'ADVISORY';
-    } else {
-      el.classList.add('st-open');
-      el.textContent = 'OPEN';
+      stClass = 'st-chains';
+      stText = 'ADVISORY';
+    }
+
+    if (el) {
+      el.className = `corridor-tab-status ${stClass}`;
+      el.textContent = stText;
+    }
+    if (dockDot) {
+      dockDot.className = `dock-status-dot ${stClass}`;
     }
   });
 }
@@ -388,7 +440,7 @@ function computeClosuresAndRouteLegs(roadsData) {
 function updateHeaderStats() {
   const total = state.cameras.length;
   const active = state.cameras.filter((c) => c.inService).length;
-  dom.liveCameraCount.textContent = `${active}/${total} Caltrans Cam${total === 1 ? '' : 's'} Online`;
+  if (dom.liveCameraCount) dom.liveCameraCount.textContent = `${active}/${total} cams`;
 
   const eastCount = state.cameras.filter((c) => c.direction.toLowerCase() === 'east').length;
   const westCount = state.cameras.filter((c) => c.direction.toLowerCase() === 'west').length;
@@ -574,11 +626,11 @@ function renderClosureBannerAndRouteStrip() {
       </div>
       <div class="closure-banner-list">
         ${shown.map((c) => {
-          const cleanTitle = stripLeadingRoutePrefix(c.title, c.route);
+          const fmt = formatClosureBannerText(c);
           return `
             <div class="closure-banner-item">
               <span class="closure-route-chip">${escapeHtml(c.route)}</span>
-              <span class="closure-banner-item-text"><strong>${escapeHtml(cleanTitle)}:</strong> ${escapeHtml(c.detail)}</span>
+              <span class="closure-banner-item-text"><strong>${escapeHtml(fmt.title)}</strong> · ${escapeHtml(fmt.detail)}</span>
             </div>
           `;
         }).join('')}
@@ -607,11 +659,11 @@ function renderClosureBannerAndRouteStrip() {
       </div>
       <div class="closure-banner-list">
         ${shown.map((c) => {
-          const cleanTitle = stripLeadingRoutePrefix(c.title, c.route);
+          const fmt = formatClosureBannerText(c);
           return `
             <div class="closure-banner-item">
               <span class="closure-route-chip">${escapeHtml(c.route)}</span>
-              <span class="closure-banner-item-text"><strong>${escapeHtml(cleanTitle)}:</strong> ${escapeHtml(c.detail)}</span>
+              <span class="closure-banner-item-text"><strong>${escapeHtml(fmt.title)}</strong> · ${escapeHtml(fmt.detail)}</span>
             </div>
           `;
         }).join('')}
@@ -696,13 +748,24 @@ function renderChainControlsAndCms() {
   const pill = dom.chainBannerPill;
   const pillText = pill.querySelector('.status-pill-text');
 
-  pill.classList.remove('status-loading', 'status-clear', 'status-chains', 'status-severe');
+  pill.classList.remove('status-loading', 'status-clear', 'status-chains', 'status-severe', 'status-closed');
   dom.conditionsDrawer.classList.remove('has-chains', 'has-closure');
+
+  const destLabel = state.corridor === 'i80'
+    ? (isEB ? 'Kings Beach' : 'Colfax')
+    : state.corridor === 'us50'
+      ? (isEB ? 'Heavenly' : 'Placerville')
+      : (isEB ? 'Kirkwood' : 'Jackson');
 
   if (blockage.routeBlocked) {
     const first = state.roadClosures.find((c) => c.severity === 'full') || state.roadClosures[0];
+    const fmtFirst = first ? formatClosureBannerText(first) : null;
     pill.classList.add('status-severe');
-    pillText.textContent = `${dirShortLabel} CLOSED · ${first ? first.route : cfg.primaryRoute}`;
+    pillText.textContent = `${dirShortLabel} Closed · ${first ? first.route : cfg.primaryRoute}`;
+    document.documentElement.setAttribute('data-corridor-state', 'closed');
+    if (dom.heroVerdictTitle) {
+      dom.heroVerdictTitle.textContent = fmtFirst?.title ? `Closed at ${fmtFirst.title}` : `${cfg.primaryRoute} ${dirWord} Closed`;
+    }
     dom.conditionsDrawer.classList.add('has-closure');
     dom.conditionsDrawerBadge.textContent = `${dirShortLabel} CLOSED`;
     dom.conditionsSummaryText.textContent = `${first ? first.title : `${cfg.primaryRoute} ${dirWord} Closed`} — tap to view all ${dirWord.toLowerCase()} closures, chain controls & highway signs.`;
@@ -710,32 +773,54 @@ function renderChainControlsAndCms() {
     const isSevere = range.highestCode === 'R-3';
     pill.classList.add(isSevere ? 'status-severe' : 'status-chains');
     pillText.textContent = `${dirShortLabel} ${range.highestCode} Chains`;
+    document.documentElement.setAttribute('data-corridor-state', isSevere ? 'closed' : 'chains');
+    if (dom.heroVerdictTitle) {
+      dom.heroVerdictTitle.textContent = `${range.highestCode} Chains to ${destLabel}`;
+    }
     dom.conditionsDrawer.classList.add(isSevere ? 'has-closure' : 'has-chains');
     dom.conditionsDrawerBadge.textContent = `${dirShortLabel} ${range.highestCode} ACTIVE`;
-    const spanText = isEB ? `${range.westName} → ${range.eastName}` : `${range.eastName} → ${range.westName}`;
+    const spanText = isEB
+      ? `${humanizeCaltransPlace(range.westName)} → ${humanizeCaltransPlace(range.eastName)}`
+      : `${humanizeCaltransPlace(range.eastName)} → ${humanizeCaltransPlace(range.westName)}`;
     const altSuffix = blockage.altOpenNote ? ` · ${blockage.altOpenNote}` : '';
     dom.conditionsSummaryText.textContent = `${cfg.primaryRoute} ${dirWord} open with ${range.highestCode} chains (${spanText})${altSuffix}.`;
   } else if (blockage.hasAltClosure) {
     pill.classList.add('status-chains');
     pillText.textContent = `${dirShortLabel} Open · Alt Closed`;
+    document.documentElement.setAttribute('data-corridor-state', 'chains');
+    if (dom.heroVerdictTitle) {
+      dom.heroVerdictTitle.textContent = `Open to ${destLabel} · Alt Closed`;
+    }
     dom.conditionsDrawer.classList.add('has-chains');
     dom.conditionsDrawerBadge.textContent = `ALT ROUTE CLOSED`;
     dom.conditionsSummaryText.textContent = `${blockage.altOpenNote || `${cfg.primaryRoute} ${dirWord} open`} — tap to view connector closure bulletins & signs.`;
   } else if (connChainLeg) {
     pill.classList.add('status-chains');
     pillText.textContent = `${connChainLeg.route} ${connChainLeg.badge}`;
+    document.documentElement.setAttribute('data-corridor-state', 'chains');
+    if (dom.heroVerdictTitle) {
+      dom.heroVerdictTitle.textContent = `Chains on ${connChainLeg.displayRoute}`;
+    }
     dom.conditionsDrawer.classList.add('has-chains');
     dom.conditionsDrawerBadge.textContent = `${connChainLeg.displayRoute} CHAINS`;
     dom.conditionsSummaryText.textContent = `${cfg.primaryRoute} ${dirWord} clear, while ${connChainLeg.displayRoute} (${connChainLeg.span}) has active chain controls.`;
   } else if (laneLeg) {
     pill.classList.add('status-clear');
     pillText.textContent = `${dirShortLabel} Open · ${laneLeg.route} 1-Way`;
+    document.documentElement.setAttribute('data-corridor-state', 'clear');
+    if (dom.heroVerdictTitle) {
+      dom.heroVerdictTitle.textContent = `Open to ${destLabel} · Lane Control`;
+    }
     dom.conditionsDrawer.classList.add('has-chains');
     dom.conditionsDrawerBadge.textContent = `${dirShortLabel} OPEN · LANE WORK`;
     dom.conditionsSummaryText.textContent = `${tripArrow} open · Minor traffic control on ${laneLeg.displayRoute} (${laneLeg.badge}).`;
   } else {
     pill.classList.add('status-clear');
     pillText.textContent = `${dirShortLabel} Open`;
+    document.documentElement.setAttribute('data-corridor-state', 'clear');
+    if (dom.heroVerdictTitle) {
+      dom.heroVerdictTitle.textContent = `All Clear to ${destLabel}`;
+    }
     dom.conditionsDrawerBadge.textContent = `${dirShortLabel} OPEN · R-0`;
     dom.conditionsSummaryText.textContent = `No ${dirWord.toLowerCase()} road closures or chain controls posted along ${tripArrow}.`;
   }

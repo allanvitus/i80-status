@@ -38,6 +38,7 @@ const state = {
   lastFeedSyncAt: 0,
   favorites: new Set(JSON.parse(localStorage.getItem('i80_favs') || '[]')),
   theme: localStorage.getItem('i80_theme') || 'dark',
+  darkStyle: localStorage.getItem('i80_dark_style') || 'atmospheric',
   activeCardStreams: new Map(),
   streamTimers: [],
   retryTimers: new Map(),
@@ -85,8 +86,17 @@ const dom = {
   refreshCountdown: document.getElementById('refreshCountdown'),
   refreshIntervalSelect: document.getElementById('refreshIntervalSelect'),
   themeToggleBtn: document.getElementById('themeToggleBtn'),
+  themeToggleLabel: document.getElementById('themeToggleLabel'),
   themeIconSun: document.getElementById('themeIconSun'),
   themeIconMoon: document.getElementById('themeIconMoon'),
+  optionsMenuBtn: document.getElementById('optionsMenuBtn'),
+  optionsPopover: document.getElementById('optionsPopover'),
+  darkStyleOptionRow: document.getElementById('darkStyleOptionRow'),
+  heroVerdictTitle: document.getElementById('heroVerdictTitle'),
+  heroVerdictSub: document.getElementById('heroVerdictSub'),
+  truckActivePill: document.getElementById('truckActivePill'),
+  searchExpandWrap: document.getElementById('searchExpandWrap'),
+  searchToggleBtn: document.getElementById('searchToggleBtn'),
   closureAlertBanner: document.getElementById('closureAlertBanner'),
   routeLegCards: document.getElementById('routeLegCards'),
   connectorStatusBar: document.getElementById('connectorStatusBar'),
@@ -144,7 +154,11 @@ const dom = {
   modalFavBtn: document.getElementById('modalFavBtn'),
   modalPrevBtn: document.getElementById('modalPrevBtn'),
   modalNextBtn: document.getElementById('modalNextBtn'),
+  modalStepCounter: document.getElementById('modalStepCounter'),
   modalCloseBtn: document.getElementById('modalCloseBtn'),
+  modalStage: document.getElementById('modalStage'),
+  cameraSheetHandle: document.getElementById('cameraSheetHandle'),
+  cameraModalDialog: document.getElementById('cameraModalDialog'),
   modalModeStatus: document.getElementById('modalModeStatus'),
   modalSnapshotImg: document.getElementById('modalSnapshotImg'),
   modalVideoEl: document.getElementById('modalVideoEl'),
@@ -180,6 +194,7 @@ async function init() {
   }
 
   applyTheme(state.theme);
+  applyDarkStyle(state.darkStyle);
   updateTruckToggleUI();
   syncDirectionChrome();
   bindEvents();
@@ -295,18 +310,17 @@ function syncDirectionChrome() {
 
 function updateDirectionSummary() {
   if (!dom.directionModeSummary) return;
-  const cfg = getCorridorConfig();
   const isEB = state.order === 'eb';
-  const routeLabel = isEB ? cfg.routeLabelEB : cfg.routeLabelWB;
   const visibleCount = typeof getVisibleCameras === 'function' ? getVisibleCameras().length : 0;
+  const dirLabel = isEB ? 'Eastbound' : 'Westbound';
   const filterLabels = {
-    east: `${visibleCount} Eastbound cam${visibleCount === 1 ? '' : 's'}`,
-    west: `${visibleCount} Westbound cam${visibleCount === 1 ? '' : 's'}`,
-    all: `All ${visibleCount} cam${visibleCount === 1 ? '' : 's'}`,
-    summit: `${visibleCount} Summit Zone cam${visibleCount === 1 ? '' : 's'}`,
-    favorites: `${visibleCount} Saved cam${visibleCount === 1 ? '' : 's'}`
+    east: `${visibleCount} Eastbound`,
+    west: `${visibleCount} Westbound`,
+    all: `All ${visibleCount}`,
+    summit: `${visibleCount} Summit`,
+    favorites: `${visibleCount} Saved`
   };
-  dom.directionModeSummary.textContent = `${routeLabel} · Showing ${filterLabels[state.filter] || `${visibleCount} cams`}`;
+  dom.directionModeSummary.textContent = `${filterLabels[state.filter] || `${dirLabel} · ${visibleCount}`} cam${visibleCount === 1 ? '' : 's'}`;
 }
 
 function syncActiveCorridorSlice() {
@@ -355,9 +369,16 @@ function setTravelDirection(order) {
 }
 
 function updateTruckToggleUI() {
-  dom.truckToggleBtn.classList.toggle('active', state.showTruckInfo);
-  dom.truckToggleBtn.setAttribute('aria-pressed', String(state.showTruckInfo));
-  dom.truckToggleLabel.textContent = state.showTruckInfo ? 'Truck Info: On' : 'Truck Info: Off';
+  if (dom.truckToggleBtn) {
+    dom.truckToggleBtn.classList.toggle('active', state.showTruckInfo);
+    dom.truckToggleBtn.setAttribute('aria-pressed', String(state.showTruckInfo));
+  }
+  if (dom.truckToggleLabel) {
+    dom.truckToggleLabel.textContent = state.showTruckInfo ? 'On' : 'Off';
+  }
+  if (dom.truckActivePill) {
+    dom.truckActivePill.classList.toggle('hidden', !state.showTruckInfo);
+  }
 }
 
 async function detectHlsProxy() {
@@ -389,18 +410,50 @@ function resolveStreamUrl(rawUrl) {
   return rawUrl || '';
 }
 
+function syncThemeColorMeta() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) return;
+  if (state.theme === 'light') {
+    meta.setAttribute('content', '#f2f2f7');
+  } else if (state.darkStyle === 'carbon') {
+    meta.setAttribute('content', '#0b0d10');
+  } else {
+    meta.setAttribute('content', '#050507');
+  }
+}
+
 function applyTheme(theme) {
-  state.theme = theme;
-  document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem('i80_theme', theme);
-  dom.themeIconSun.classList.toggle('hidden', theme === 'light');
-  dom.themeIconMoon.classList.toggle('hidden', theme === 'dark');
+  state.theme = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', state.theme);
+  localStorage.setItem('i80_theme', state.theme);
+  if (dom.themeIconSun) dom.themeIconSun.classList.toggle('hidden', state.theme === 'light');
+  if (dom.themeIconMoon) dom.themeIconMoon.classList.toggle('hidden', state.theme === 'dark');
+  if (dom.themeToggleLabel) dom.themeToggleLabel.textContent = state.theme === 'light' ? 'Daylight' : 'Dark';
+  if (dom.darkStyleOptionRow) dom.darkStyleOptionRow.classList.toggle('hidden', state.theme === 'light');
+  syncThemeColorMeta();
   if (state.map) {
     updateMapTiles();
   }
   if (typeof renderElevationProfile === 'function' && state.cameras.length > 0) {
     renderElevationProfile();
   }
+}
+
+function applyDarkStyle(style) {
+  const valid = ['atmospheric', 'obsidian', 'carbon'].includes(style) ? style : 'atmospheric';
+  state.darkStyle = valid;
+  document.documentElement.setAttribute('data-dark-style', valid);
+  localStorage.setItem('i80_dark_style', valid);
+  document.querySelectorAll('[data-dark-style]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.darkStyle === valid);
+  });
+  syncThemeColorMeta();
+}
+
+function closeOptionsPopover() {
+  if (!dom.optionsPopover || !dom.optionsMenuBtn) return;
+  dom.optionsPopover.classList.add('hidden');
+  dom.optionsMenuBtn.setAttribute('aria-expanded', 'false');
 }
 
 function openConditionsDrawer(preferredTab = null) {
@@ -415,8 +468,36 @@ function openConditionsDrawer(preferredTab = null) {
 }
 
 function bindEvents() {
-  dom.themeToggleBtn.addEventListener('click', () => {
+  dom.themeToggleBtn?.addEventListener('click', () => {
     applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+  });
+
+  // Options Popover (Appearance, Dark Surface Style, Auto-Refresh, Commercial Trucks)
+  dom.optionsMenuBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = dom.optionsPopover?.classList.toggle('hidden');
+    dom.optionsMenuBtn.setAttribute('aria-expanded', String(!isHidden));
+  });
+  dom.optionsPopover?.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', () => closeOptionsPopover());
+  document.querySelectorAll('[data-dark-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (state.theme === 'light') applyTheme('dark');
+      applyDarkStyle(btn.dataset.darkStyle);
+    });
+  });
+
+  // Expandable Camera Search
+  dom.searchToggleBtn?.addEventListener('click', () => {
+    dom.searchExpandWrap?.classList.add('is-open');
+    dom.searchToggleBtn.setAttribute('aria-expanded', 'true');
+    setTimeout(() => dom.cameraSearchInput?.focus(), 30);
+  });
+  dom.cameraSearchInput?.addEventListener('blur', () => {
+    if (!dom.cameraSearchInput.value.trim()) {
+      dom.searchExpandWrap?.classList.remove('is-open');
+      dom.searchToggleBtn?.setAttribute('aria-expanded', 'false');
+    }
   });
 
   // Top Corridor Tabs (I-80 / US-50 / SR-88)
@@ -594,6 +675,7 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeOptionsPopover();
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     if (!dom.modal.classList.contains('hidden')) {
       if (e.key === 'Escape') closeModal();

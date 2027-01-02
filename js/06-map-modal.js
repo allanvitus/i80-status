@@ -362,8 +362,14 @@ function populateModalDetails(cam) {
     dom.modalChainBadge.classList.add('hidden');
   }
 
-  dom.modalSubtitle.textContent = `${routeLabel} MP ${cam.milepost.toFixed(2)} · Elevation ${cam.elevation.toLocaleString()} ft · ${cam.county} County (${cam.place})`;
+  dom.modalSubtitle.textContent = cam.inService ? 'Online · Live HLS available' : 'Camera currently offline';
   updateModalFavButton();
+
+  const list = getVisibleCameras();
+  const idx = list.findIndex((c) => c.id === cam.id);
+  if (dom.modalStepCounter) {
+    dom.modalStepCounter.textContent = idx >= 0 && list.length > 0 ? `${idx + 1} of ${list.length}` : `${list.length} cam`;
+  }
 
   const videoTab = document.querySelector('[data-modal-mode="video"]');
   const tlTab = document.querySelector('[data-modal-mode="timelapse"]');
@@ -372,26 +378,23 @@ function populateModalDetails(cam) {
   tlTab.disabled = cam.referenceImages.length === 0;
   tlTab.style.opacity = cam.referenceImages.length > 0 ? '1' : '0.45';
 
+  // Balanced 4-tile grouped telemetry (2x2 mobile / 4-across desktop — zero orphan cell)
   dom.modalMetaGrid.innerHTML = `
     <div class="meta-cell">
       <span class="meta-cell-label">Elevation</span>
-      <span class="meta-cell-val mono">${cam.elevation.toLocaleString()} ft</span>
+      <span class="meta-cell-val tabular">${cam.elevation.toLocaleString()} ft</span>
     </div>
     <div class="meta-cell">
       <span class="meta-cell-label">${escapeHtml(routeLabel)} Milepost</span>
-      <span class="meta-cell-val mono">MP ${cam.milepost.toFixed(2)}</span>
+      <span class="meta-cell-val tabular">MP ${cam.milepost.toFixed(2)}</span>
     </div>
     <div class="meta-cell">
-      <span class="meta-cell-label">County / Area</span>
+      <span class="meta-cell-label">Area</span>
       <span class="meta-cell-val">${escapeHtml(cam.county)} · ${escapeHtml(cam.place)}</span>
     </div>
     <div class="meta-cell">
       <span class="meta-cell-label">Coordinates</span>
       <span class="meta-cell-val mono">${cam.lat.toFixed(4)}, ${cam.lon.toFixed(4)}</span>
-    </div>
-    <div class="meta-cell">
-      <span class="meta-cell-label">Status</span>
-      <span class="meta-cell-val">${cam.inService ? 'Online (Live HLS)' : 'Offline'}</span>
     </div>
   `;
 
@@ -677,4 +680,41 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-document.addEventListener('DOMContentLoaded', init);
+function bindModalTouchGestures() {
+  // Swipe left/right on media stage to step cameras along the corridor
+  if (dom.modalStage) {
+    let sx = 0;
+    let sy = 0;
+    dom.modalStage.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+    }, { passive: true });
+    dom.modalStage.addEventListener('touchend', (e) => {
+      if (!e.changedTouches.length) return;
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        stepModalCamera(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+  }
+
+  // Swipe down on grab handle or header to dismiss mobile bottom sheet
+  const sheetHeader = dom.cameraModalDialog?.querySelector('.modal-header');
+  [dom.cameraSheetHandle, sheetHeader].filter(Boolean).forEach((el) => {
+    let startY = 0;
+    el.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) startY = e.touches[0].clientY;
+    }, { passive: true });
+    el.addEventListener('touchend', (e) => {
+      if (!e.changedTouches.length) return;
+      if (e.changedTouches[0].clientY - startY > 65) closeModal();
+    }, { passive: true });
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  init();
+  bindModalTouchGestures();
+});
