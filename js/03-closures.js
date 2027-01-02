@@ -850,9 +850,10 @@ function renderChainControlsAndCms() {
 
   // Smart default mobile/iPad tab based on live conditions unless user manually clicked one
   if (!state.userPickedConditionsTab && typeof setActiveConditionsTab === 'function') {
+    const hasMainRoadClosure = state.roadClosures.some((c) => c.severity !== 'facility' && c.severity !== 'stale');
     const autoTab = blockage.routeBlocked
       ? 'closures'
-      : (range || connChainLeg) ? 'chains' : state.roadClosures.length > 0 ? 'closures' : dirCmsSigns.length > 0 ? 'signs' : 'closures';
+      : (range || connChainLeg) ? 'chains' : hasMainRoadClosure ? 'closures' : dirCmsSigns.length > 0 ? 'signs' : 'closures';
     setActiveConditionsTab(autoTab, false);
   }
 

@@ -58,17 +58,19 @@ function buildCaltransFeedItems() {
   state.roadClosures.forEach((c, i) => {
     const rtNum = c.route.replace(/[^\d]/g, '') || primaryNum;
     const isD10 = rtNum === '88' || (rtNum === '89' && /pickett|luther|alpine/i.test(`${c.title} ${c.detail}`));
+    const isFacility = c.severity === 'facility' || /\brest\s*area\b|\bvista\s*point\b/i.test(`${c.title} ${c.detail}`);
     items.push({
       id: `ct-closure-${state.corridor}-${i}`,
       source: 'caltrans',
       sourceLabel: isD10 ? 'Caltrans D10' : 'Caltrans D3',
       handle: isD10 ? '@CaltransDist10' : '@CaltransDist3',
-      category: c.severity === 'full' || c.severity === 'lane' ? 'closure' : 'chains',
+      category: isFacility ? 'status' : (c.severity === 'full' || c.severity === 'lane' ? 'closure' : 'chains'),
       isTruckOnly: c.severity === 'truck',
+      isLowPriority: isFacility,
       title: c.title,
       text: c.detail,
       timestamp: `Live · ${timeLabel}`,
-      epoch: nowMs - i * 1000,
+      epoch: isFacility ? nowMs - 6 * 3600000 - i * 1000 : nowMs - i * 1000,
       url: `https://roads.dot.ca.gov/?roadnumber=${encodeURIComponent(rtNum)}`
     });
   });
@@ -171,7 +173,15 @@ function renderLiveUpdates() {
     return true;
   });
 
-  combined.sort((a, b) => (b.epoch || 0) - (a.epoch || 0));
+  const isLowPriorityRestArea = (item) =>
+    Boolean(item.isLowPriority) ||
+    /\brest\s*area\b|\bvista\s*point\b/i.test(`${item.title || ''} ${item.text || ''}`);
+
+  combined.sort((a, b) => {
+    const lowDiff = (isLowPriorityRestArea(a) ? 1 : 0) - (isLowPriorityRestArea(b) ? 1 : 0);
+    if (lowDiff !== 0) return lowDiff;
+    return (b.epoch || 0) - (a.epoch || 0);
+  });
 
   const syncTime = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const dirTag = state.order === 'eb' ? `Eastbound (${cfg.tripArrowEB})` : `Westbound (${cfg.tripArrowWB})`;
