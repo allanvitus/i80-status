@@ -483,7 +483,7 @@ function applyDarkStyle(style) {
   state.darkStyle = valid;
   document.documentElement.setAttribute('data-dark-style', valid);
   try { localStorage.setItem('i80_dark_style', valid); } catch {}
-  document.querySelectorAll('[data-dark-style]').forEach((btn) => {
+  document.querySelectorAll('button[data-dark-style]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.darkStyle === valid);
   });
   syncThemeColorMeta();
@@ -522,7 +522,7 @@ function bindEvents() {
   });
   dom.optionsPopover?.addEventListener('click', (e) => e.stopPropagation());
   document.addEventListener('click', () => closeOptionsPopover());
-  document.querySelectorAll('[data-dark-style]').forEach((btn) => {
+  document.querySelectorAll('button[data-dark-style]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (state.theme === 'light') applyTheme('dark');
       applyDarkStyle(btn.dataset.darkStyle);
